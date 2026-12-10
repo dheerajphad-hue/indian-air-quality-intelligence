@@ -84,11 +84,11 @@ After setting OPENAQ_API_KEY, use the optional smoke test with a verified OpenAQ
 and its coordinates:
 
 ~~~bash
-python scripts/verify_live_sources.py --location-id 8118 --latitude 28.6139 --longitude 77.2090 --start-date 2025-01-01 --end-date 2025-01-07
+python scripts/verify_live_sources.py --location-id "$OPENAQ_LOCATION_ID" --latitude "$OPENAQ_LATITUDE" --longitude "$OPENAQ_LONGITUDE" --start-date 2025-01-01 --end-date 2025-01-07
 ~~~
 
-The example coordinates/ID illustrate the command only; confirm the station details in
-OpenAQ before running. The script writes artifacts/live_source_smoke_test.json. It verifies
+Set OPENAQ_LOCATION_ID, OPENAQ_LATITUDE and OPENAQ_LONGITUDE to the verified values
+for the selected station before running. The script writes artifacts/live_source_smoke_test.json. It verifies
 connectivity and provenance, not model performance.
 
 For a manual GitHub Actions check, add OPENAQ_API_KEY as a repository Actions secret
