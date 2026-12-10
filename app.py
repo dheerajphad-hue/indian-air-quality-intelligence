@@ -257,7 +257,7 @@ if page == "Overview":
     coverage_pct = 100.0 * hourly_coverage.notna().sum() / max(1, len(hourly_coverage))
     c1,c2,c3,c4,c5,c6 = st.columns(6)
     c1.metric("Latest observation", f"{latest.value:g}", str(latest.unit))
-    c2.metric("City / locality", selected_city if selected_city != "All" else str(latest.city))
+    c2.metric("City / locality", selected_city if selected_city != "All" else (str(latest.city) if pd.notna(latest.city) else "Not supplied"))
     c3.metric("Station", station)
     c4.metric("Pollutant", pollutant)
     c5.metric("Data freshness", freshness)
@@ -266,7 +266,7 @@ if page == "Overview":
     st.plotly_chart(px.line(selected.sort_values("timestamp"), x="timestamp", y="value",
         title=f"{pollutant} observations", labels={"timestamp":"Timestamp","value":f"Concentration ({latest.unit})"}),
         use_container_width=True)
-    station_aqi = calculate_station_aqi(analysis_data)
+    station_aqi = calculate_station_aqi(location_data)
     station_aqi = station_aqi[station_aqi.station.astype(str) == station]
     if not station_aqi.empty:
         latest_aqi = station_aqi.iloc[-1]
@@ -341,7 +341,7 @@ elif page == "Explore Data":
                 st.caption("Pearson correlation across aligned timestamps; correlation does not establish causation.")
 elif page in {"Forecast","Model Performance","Explainability"}:
     st.subheader(page)
-    series = resample_station(analysis_data,station,pollutant)
+    series = resample_station(location_data,station,pollutant)
     model_weather = weather_history if weather_used else None
     x,y = make_features(series,model_weather)
     if len(x) < 100:
