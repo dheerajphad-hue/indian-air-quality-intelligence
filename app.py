@@ -17,6 +17,7 @@ from air_quality.connectors.open_meteo import (
     WeatherAPIError, fetch_current_forecast_weather, fetch_historical_forecast_weather,
 )
 from air_quality.features import make_features, chronological_split
+from air_quality.evaluation import error_slices
 from air_quality.explainability import permutation_importance_table, feature_ablation_sensitivity
 from air_quality.inference import forecast_next_hour
 from air_quality.models import evaluate_models
@@ -253,7 +254,7 @@ elif page == "Explore Data":
     if filtered.empty:
         st.info("No observations in this date range.")
     else:
-        tab1,tab2,tab3,tab4 = st.tabs(["Trend & distribution","Seasonality","Station comparison","Geographic coverage"])
+        tab1,tab2,tab3,tab4,tab5 = st.tabs(["Trend & distribution","Seasonality","Station comparison","Geographic coverage","Pollutant relationships"])
         with tab1:
             st.plotly_chart(px.line(filtered,x="timestamp",y="value",
                 labels={"timestamp":"Timestamp","value":f"Concentration ({latest.unit})"}),use_container_width=True)
@@ -273,14 +274,15 @@ elif page == "Explore Data":
             right.plotly_chart(px.bar(daily,x="day_type",y="value",title="Weekday vs weekend",
                 labels={"day_type":"Day type","value":f"Mean ({latest.unit})"}),use_container_width=True)
         with tab3:
-            all_station = analysis_data[analysis_data.pollutant.astype(str)==pollutant]
+            all_station = analysis_data[(analysis_data.pollutant.astype(str)==pollutant) &
+                (analysis_data.timestamp.dt.date>=start) & (analysis_data.timestamp.dt.date<=end)]
             station_summary = all_station.groupby("station",as_index=False).agg(
                 mean_value=("value","mean"),observations=("value","count"))
             st.plotly_chart(px.bar(station_summary.sort_values("mean_value",ascending=False).head(30),
                 x="station",y="mean_value",hover_data=["observations"],title=f"Station comparison · {pollutant}",
                 labels={"mean_value":f"Mean concentration ({latest.unit})"}),use_container_width=True)
         with tab4:
-            geo = analysis_data.dropna(subset=["latitude","longitude"])
+            geo = analysis_data[(analysis_data.pollutant.astype(str)==pollutant)].dropna(subset=["latitude","longitude"])
             if geo.empty:
                 st.info("No station coordinates are present in this dataset.")
             else:
@@ -288,6 +290,17 @@ elif page == "Explore Data":
                 st.plotly_chart(px.scatter_mapbox(geo,lat="latitude",lon="longitude",color="value",
                     hover_name="station",zoom=3,mapbox_style="open-street-map",
                     title=f"Station geography · {pollutant}"),use_container_width=True)
+        with tab5:
+            same_station = analysis_data[analysis_data.station.astype(str)==station]
+            pivot = same_station.pivot_table(index="timestamp",columns="pollutant",values="value",aggfunc="mean")
+            correlation = pivot.corr(min_periods=10)
+            if correlation.shape[0] < 2:
+                st.info("At least two pollutants with ten aligned observations each are required for a correlation view.")
+            else:
+                st.plotly_chart(px.imshow(correlation,text_auto=".2f",zmin=-1,zmax=1,
+                    color_continuous_scale="RdBu_r",aspect="auto",
+                    title=f"Pollutant correlation · {station}"),use_container_width=True)
+                st.caption("Pearson correlation across aligned timestamps; correlation does not establish causation.")
 elif page in {"Forecast","Model Performance","Explainability"}:
     st.subheader(page)
     series = resample_station(analysis_data,station,pollutant)
@@ -357,6 +370,13 @@ elif page in {"Forecast","Model Performance","Explainability"}:
                 left.plotly_chart(px.scatter(residuals,x="prediction",y="residual",title="Held-out residuals",
                     labels={"prediction":"Predicted concentration","residual":"Observed − predicted"}),use_container_width=True)
                 right.plotly_chart(px.histogram(residuals,x="residual",title="Residual distribution"),use_container_width=True)
+                slices = error_slices(xs.index,ys,selected_model.predictions)
+                st.subheader("Temporal error slices")
+                slice_tabs = st.tabs(["Hour of day","Month","Weekday"])
+                for slice_tab, key, label in zip(slice_tabs,["hour","month","weekday"],["Hour","Month","Weekday"]):
+                    with slice_tab:
+                        st.plotly_chart(px.bar(slices[key],x=key,y="mae",title=f"Mean absolute error by {label.lower()}"),
+                            use_container_width=True)
                 st.write("Split design: chronological 70% train, 15% validation, 15% test. Model choice is based on validation MAE; test data is reserved for final reporting.")
         else:
             if not results:
