@@ -51,6 +51,7 @@ def _to_frame(payload: dict, source: str) -> pd.DataFrame:
         frame["timestamp"] = frame["timestamp"].dt.tz_localize(timezone)
     frame["weather_source"] = source
     frame["weather_attribution"] = ATTRIBUTION
+    frame["retrieved_at_utc"] = pd.Timestamp.now(tz="UTC").isoformat()
     return frame.sort_values("timestamp").reset_index(drop=True)
 
 def fetch_historical_forecast_weather(
