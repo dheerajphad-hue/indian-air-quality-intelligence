@@ -44,6 +44,17 @@ def test_reject_negative_missing_and_nonfinite_values():
     with pytest.raises(DataValidationError):
         normalize_observations(pd.DataFrame(base))
 
+def test_mass_units_are_standardized_but_originals_are_retained():
+    frame=pd.DataFrame({"timestamp":["2025-01-01","2025-01-01"],
+        "station":["S1","S1"],"pollutant":["PM2.5","CO"],
+        "value":[0.1,1000],"unit":["mg/m³","µg/m³"]})
+    result=normalize_observations(frame)
+    pm=result[result.pollutant=="PM2.5"].iloc[0]
+    co=result[result.pollutant=="CO"].iloc[0]
+    assert pm.value==100 and pm.unit=="µg/m³"
+    assert pm.original_value==0.1 and pm.original_unit=="mg/m³"
+    assert co.value==1 and co.unit=="mg/m³"
+
 def test_co_requires_explicit_unit():
     frame=pd.DataFrame({"timestamp":["2025-01-01"],"station":["S1"],"pollutant":["CO"],"value":[1.2]})
     with pytest.raises(DataValidationError):
@@ -84,12 +95,14 @@ def test_aqi_rejects_incomplete_24_hour_window():
     assert result.empty
 
 def test_aqi_8_hour_gas_uses_valid_hourly_coverage():
-    idx=pd.date_range("2025-01-01",periods=8,freq="h",tz="Asia/Kolkata")
+    idx=pd.date_range("2025-01-01",periods=24,freq="h",tz="Asia/Kolkata")
     frame=pd.DataFrame({"timestamp":idx,"station":"S1","pollutant":"CO",
                         "value":1.0,"unit":"mg/m³"})
     result=calculate_station_aqi(frame)
     assert not result.empty
     assert result.iloc[-1].n_pollutants==1
+    incomplete=calculate_station_aqi(frame.iloc[:8])
+    assert incomplete.empty
 
 def test_features_use_only_past_values():
     idx=pd.date_range("2025-01-01",periods=80,freq="h",tz="Asia/Kolkata")
