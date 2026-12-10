@@ -95,7 +95,8 @@ def calculate_station_aqi(
         required_hours = min_hours if hours == 24 else min(6, hours)
         rolling = hourly.rolling(f"{hours}h", min_periods=required_hours).mean()
         counts = hourly.rolling(f"{hours}h", min_periods=1).count()
-        valid = (counts >= required_hours) & rolling.notna()
+        coverage_24h = hourly.rolling("24h", min_periods=1).count()
+        valid = (counts >= required_hours) & (coverage_24h >= min_hours) & rolling.notna()
         for ts, concentration in rolling[valid].items():
             index = sub_index(pollutant, float(concentration))
             if index is not None:
