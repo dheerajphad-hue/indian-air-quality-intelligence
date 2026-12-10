@@ -324,6 +324,8 @@ elif page in {"Forecast","Model Performance","Explainability"}:
             results = []
         if page == "Forecast":
             st.warning("Forecasts are research estimates, not official public-health alerts.")
+            if age_hours > 6:
+                st.warning("Forecast withheld: the latest observation is more than six hours old. Use Model Performance for historical evaluation.")
             elif not results:
                 st.warning("Forecast withheld: insufficient train, validation or test history.")
             else:
