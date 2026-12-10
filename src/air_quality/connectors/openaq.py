@@ -147,3 +147,23 @@ def fetch_location_hourly(
         "sensor_errors": sensor_errors, "rows": len(frame),
     }
     return frame, provenance
+
+
+class OpenAQProvider:
+    """Observation-provider adapter for OpenAQ v3."""
+    provider_name = SOURCE_NAME
+
+    def search(self, query: str, limit: int = 100) -> list[dict]:
+        return search_locations(query, limit)
+
+    def fetch(self, *, location_id: int, start_date: date, end_date: date):
+        from ..schema import normalize_observations
+        from .storage import persist_processed
+        frame, metadata = fetch_location_hourly(location_id, start_date, end_date)
+        normalized = normalize_observations(frame, timezone="Asia/Kolkata")
+        metadata.update(persist_processed(normalized, metadata))
+        metadata["raw_api_payload_retention"] = (
+            "Raw API response is not persisted because upstream location licences vary; "
+            "normalized data and provenance metadata are retained locally."
+        )
+        return normalized, metadata
