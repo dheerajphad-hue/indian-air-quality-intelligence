@@ -16,6 +16,7 @@ from air_quality.connectors.openaq import OpenAQProvider
 from air_quality.experiment import run_experiment
 from air_quality.features import make_features, make_next_hour_features, chronological_split
 from air_quality.reporting import build_report
+from air_quality.sources import source_registry_report
 from air_quality.schema import DataValidationError, normalize_observations, convert_to_ugm3
 
 def test_normalize_timezone_and_deduplicate():
@@ -234,3 +235,10 @@ def test_openaq_provider_uses_common_fetch_contract(tmp_path,monkeypatch):
 def test_csv_and_openaq_implement_common_observation_provider():
     assert isinstance(CSVProvider(), ObservationProvider)
     assert isinstance(OpenAQProvider(), ObservationProvider)
+
+
+def test_source_registry_has_access_and_licensing_metadata():
+    registry = source_registry_report()
+    assert registry["access_checked_on"] == "2026-12-10"
+    assert "fields" in registry["sources"]["openaq"]
+    assert "licence_terms" in registry["sources"]["open_meteo_forecast"]
