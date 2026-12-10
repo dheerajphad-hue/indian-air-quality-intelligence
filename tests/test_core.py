@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from air_quality.aqi import aqi_category, sub_index
-from air_quality.features import make_features, chronological_split
+from air_quality.features import make_features, make_next_hour_features, chronological_split
 from air_quality.schema import DataValidationError, normalize_observations, convert_to_ugm3
 
 def test_normalize_timezone_and_deduplicate():
