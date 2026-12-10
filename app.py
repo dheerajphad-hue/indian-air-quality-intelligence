@@ -216,7 +216,7 @@ if page in {"Forecast", "Model Performance", "Explainability"}:
             weather_used = not weather_history.empty and not weather_future.empty
             if weather_used:
                 st.sidebar.caption("Open-Meteo archived forecast + live forecast covariates enabled.")
-        except (WeatherAPIError, ValueError, requests.RequestException if False else WeatherAPIError) as exc:
+        except (WeatherAPIError, ValueError) as exc:
             weather_history = weather_future = None
             st.sidebar.warning(f"Weather covariates unavailable; pollutant-only model used. {exc}")
     elif use_weather:
