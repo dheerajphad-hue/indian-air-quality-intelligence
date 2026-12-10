@@ -8,7 +8,7 @@ The application uses a long-form observation table: one row per station, polluta
 | station | string | Yes | Station name or stable station identifier. |
 | pollutant | string | Yes | Canonical pollutant label: PM2.5, PM10, NO2, SO2, CO, O3, NH3 or PB. |
 | value | finite number | Yes | Concentration in the stated unit; negative values are rejected. |
-| unit | string | No* | Concentration unit. Defaults to µg/m³ except CO, which requires an explicit unit. |
+| unit | string | No* | Original concentration unit. Compatible mass units are standardized to µg/m³ (CO to mg/m³); the original unit/value are retained in separate columns. |
 | city | string | No | City/locality label. |
 | latitude | decimal degrees | No | WGS84 latitude in [-90, 90]. |
 | longitude | decimal degrees | No | WGS84 longitude in [-180, 180]. |
@@ -20,6 +20,8 @@ The application uses a long-form observation table: one row per station, polluta
 | location_id | integer | No | OpenAQ location identifier. |
 | license | string | No | Station-specific upstream licence label where available. |
 | attribution | string | No | Provider attribution text. |
+| original_value | number | Added | Value before compatible mass-unit standardization. |
+| original_unit | string | Added | Original unit before standardization. |
 
 *For AQI, use µg/m³ for particulate matter and most gases, and mg/m³ for CO. CO values in ppm/ppb are not converted because a documented temperature/pressure conversion is required.
 
