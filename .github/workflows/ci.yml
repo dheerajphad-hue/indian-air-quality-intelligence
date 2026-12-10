@@ -60,13 +60,19 @@ jobs:
       - run: pip install -e .
       - name: Run live provider verification when the repository secret exists
         if: env.OPENAQ_API_KEY != ''
-        run: >
-          python scripts/verify_live_sources.py
-          --location-id "${{ inputs.location_id }}"
-          --latitude "${{ inputs.latitude }}"
-          --longitude "${{ inputs.longitude }}"
-          --start-date "${{ inputs.start_date }}"
-          --end-date "${{ inputs.end_date }}"
+        env:
+          OPENAQ_LOCATION_ID: ${{ inputs.location_id }}
+          OPENAQ_LATITUDE: ${{ inputs.latitude }}
+          OPENAQ_LONGITUDE: ${{ inputs.longitude }}
+          OPENAQ_START_DATE: ${{ inputs.start_date }}
+          OPENAQ_END_DATE: ${{ inputs.end_date }}
+        run: |
+          python scripts/verify_live_sources.py \
+            --location-id "$OPENAQ_LOCATION_ID" \
+            --latitude "$OPENAQ_LATITUDE" \
+            --longitude "$OPENAQ_LONGITUDE" \
+            --start-date "$OPENAQ_START_DATE" \
+            --end-date "$OPENAQ_END_DATE"
       - name: Skip live provider verification when no API key is configured
         if: env.OPENAQ_API_KEY == ''
         run: echo "::notice::Set the OPENAQ_API_KEY repository Actions secret to enable the live-source smoke test."
