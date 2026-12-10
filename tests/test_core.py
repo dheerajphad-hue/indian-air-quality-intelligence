@@ -194,7 +194,7 @@ def test_end_to_end_csv_experiment_is_reproducible(tmp_path):
 
 def test_csv_provider_retains_raw_bytes_and_processed_provenance(tmp_path,monkeypatch):
     monkeypatch.chdir(tmp_path)
-    payload = "timestamp,station,pollutant,value,unit\n2025-01-01T00:00:00+05:30,S1,PM2.5,12,µg/m³\n".encode("utf-8")
+    payload = "timestamp,station,pollutant,value,unit\n2025-01-01T00:00:00+05:30,S1,PM2.5,12,µg/m³\n".encode()
     frame, metadata = CSVProvider().fetch(payload=payload, filename="air.csv")
     assert len(frame) == 1
     assert Path(metadata["raw_copy"]).read_bytes() == payload
