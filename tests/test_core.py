@@ -36,7 +36,7 @@ def test_features_use_only_past_values():
     first=x.index[0]
     assert x.loc[first,"lag_1"]==series.loc[first-pd.Timedelta(hours=1)]
     assert x.loc[first,"rolling_mean_6"]==series.loc[first-pd.Timedelta(hours=6):first-pd.Timedelta(hours=1)].mean()
-    changed=series.copy(); changed.iloc[-1]=99999
+    changed=series.copy(); changed.iloc[50]=99999
     x2,_=make_features(changed)
     assert x2.loc[idx[51],"lag_1"]!=x.loc[idx[51],"lag_1"]
     assert x2.loc[idx[50],"lag_1"]==x.loc[idx[50],"lag_1"]
