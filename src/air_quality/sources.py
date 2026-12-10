@@ -1,6 +1,6 @@
 """Central registry for external data providers and attribution."""
 from __future__ import annotations
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 DATA_SOURCES = {
     "openaq": {
@@ -51,4 +51,4 @@ DATA_SOURCES = {
 
 def source_registry_report() -> dict:
     """Return registry with an access timestamp."""
-    return {"generated_at_utc": datetime.now(timezone.utc).isoformat(), "sources": DATA_SOURCES}
+    return {"generated_at_utc": datetime.now(UTC).isoformat(), "sources": DATA_SOURCES}
