@@ -2,6 +2,7 @@
 from __future__ import annotations
 import numpy as np
 import pandas as pd
+from . import __version__
 from .features import make_features,make_next_hour_features,chronological_split
 from .models import evaluate_models,fit_candidate_model
 
@@ -37,4 +38,14 @@ def forecast_next_hour(series:pd.Series,weather_history:pd.DataFrame|None=None,
         "lower":max(0.0,prediction-radius) if radius is not None else None,
         "upper":prediction+radius if radius is not None else None,
         "uncertainty":"Empirical 90% validation residual band; not a calibrated prediction interval" if radius is not None else "Insufficient validation residuals to estimate a band",
+        "training_start":x.index.min(),
+        "training_end":x.index.max(),
+        "training_rows":int(len(x)),
+        "feature_columns":x.columns.tolist(),
+        "weather_covariates_used":any(column in x.columns for column in [
+            "temperature_2m","relative_humidity_2m","dew_point_2m","precipitation",
+            "surface_pressure","wind_speed_10m","wind_direction_10m"
+        ]),
+        "project_version":__version__,
+        "horizon_hours":1,
     }
