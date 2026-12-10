@@ -47,3 +47,12 @@ def test_chronological_split_order():
     xt,yt,xv,yv,xs,ys=chronological_split(x,y)
     assert xt.index.max()<xv.index.min()<xs.index.min()
     assert len(yt)+len(yv)+len(ys)==200
+
+
+def test_next_hour_feature_vector_uses_latest_history_only():
+    idx = pd.date_range("2025-01-01", periods=48, freq="h", tz="Asia/Kolkata")
+    series = pd.Series(np.arange(48, dtype=float), index=idx)
+    row = make_next_hour_features(series)
+    assert row.index[0] == idx[-1] + pd.Timedelta(hours=1)
+    assert row.iloc[0]["lag_1"] == 47
+    assert row.iloc[0]["lag_24"] == 24
