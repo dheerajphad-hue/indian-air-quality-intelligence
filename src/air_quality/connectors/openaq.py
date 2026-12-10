@@ -90,6 +90,7 @@ def fetch_location_hourly(
     }
     rows = []
     sensor_errors = []
+    unit_conflicts = []
     for sensor in sensors[:max(1, min(max_sensors, 30))]:
         parameter = sensor.get("parameter") or {}
         pollutant = supported.get(str(parameter.get("name", "")).casefold())
@@ -144,6 +145,13 @@ def fetch_location_hourly(
         for _, group in frame.groupby(["station", "pollutant", "timestamp"], sort=False):
             units = group["unit"].dropna().astype(str).unique()
             if len(units) != 1:
+                unit_conflicts.append({
+                    "station": str(group["station"].iloc[0]),
+                    "pollutant": str(group["pollutant"].iloc[0]),
+                    "timestamp": str(group["timestamp"].iloc[0]),
+                    "units": units.tolist(),
+                    "sensor_ids": group["sensor_id"].dropna().astype(str).unique().tolist(),
+                })
                 continue
             row = group.iloc[0].to_dict()
             row["value"] = float(group["value"].mean())
@@ -158,7 +166,7 @@ def fetch_location_hourly(
         "owner": (location.get("owner") or {}).get("name"), "licenses": location.get("licenses") or [],
         "attribution": ATTRIBUTION, "requested_start": start_date.isoformat(),
         "requested_end": end_date.isoformat(), "retrieved_at_utc": pd.Timestamp.now(tz="UTC").isoformat(),
-        "sensor_errors": sensor_errors, "rows": len(frame),
+        "sensor_errors": sensor_errors, "unit_conflicts": unit_conflicts, "rows": len(frame),
     }
     return frame, provenance
 
