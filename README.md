@@ -91,6 +91,12 @@ The example coordinates/ID illustrate the command only; confirm the station deta
 OpenAQ before running. The script writes artifacts/live_source_smoke_test.json. It verifies
 connectivity and provenance, not model performance.
 
+For a manual GitHub Actions check, add OPENAQ_API_KEY as a repository Actions secret
+(Settings → Secrets and variables → Actions), then open Actions → quality → Run workflow.
+Supply the verified location ID, coordinates and date range. The optional live-source job
+runs only on manual dispatch and uploads its report as an artifact. Never place the key in
+source code, workflow inputs, or a chat message.
+
 ## Reproducible experiment CLI
 
 Use a licensed CSV and the exact station/pollutant labels from that file:
