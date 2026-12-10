@@ -6,16 +6,16 @@ on:
     inputs:
       location_id:
         description: Verified OpenAQ location ID
-        required: false
-        default: "8118"
+        required: true
+        type: string
       latitude:
         description: Verified station latitude
-        required: false
-        default: "28.6139"
+        required: true
+        type: string
       longitude:
         description: Verified station longitude
-        required: false
-        default: "77.2090"
+        required: true
+        type: string
       start_date:
         description: Historical data start date (YYYY-MM-DD)
         required: false
