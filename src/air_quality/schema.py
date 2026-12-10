@@ -86,7 +86,10 @@ def normalize_observations(frame: pd.DataFrame, timezone: str = "Asia/Kolkata") 
             data.loc[mask & ug, "unit"] = "µg/m³"
     for column, lower, upper in (("latitude",-90,90),("longitude",-180,180)):
         if data[column].notna().any():
+            original_present = data[column].notna()
             data[column] = pd.to_numeric(data[column], errors="coerce")
+            if (original_present & data[column].isna()).any():
+                raise DataValidationError(f"{column} values must be numeric.")
             invalid = data[column].notna() & ~data[column].between(lower,upper)
             if invalid.any():
                 raise DataValidationError(f"{column} must be between {lower} and {upper}.")
