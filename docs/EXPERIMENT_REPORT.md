@@ -31,4 +31,4 @@ Before adding results to this document, record:
 7. Residual slices, failure cases and model limitations.
 8. Software version, command, run timestamp and artifact path.
 
-A synthetic fixture is used only in automated tests. It is not a real Indian monitoring dataset and must never be described as a real city/station result.
+The CI integration test creates a deterministic 240-hour synthetic series, writes it to a temporary CSV, runs the complete CLI experiment, and asserts that evaluation metrics and a model/report artifact (or a baseline-only report) are produced. This is a software-pipeline smoke test only: no synthetic metric is published as air-quality evidence. A real external dataset and credentials are not currently supplied, so no real-world performance report or chart is included.
