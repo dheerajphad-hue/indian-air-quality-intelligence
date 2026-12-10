@@ -11,7 +11,6 @@ from air_quality.cleaning import quality_report, resample_station
 from air_quality.connectors import open_meteo, openaq
 from air_quality.experiment import run_experiment
 from air_quality.features import make_features, make_next_hour_features, chronological_split
-from air_quality.models import evaluate_models
 from air_quality.reporting import build_report
 from air_quality.schema import DataValidationError, normalize_observations, convert_to_ugm3
 
