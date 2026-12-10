@@ -20,12 +20,13 @@ from air_quality.features import make_features, chronological_split
 from air_quality.evaluation import error_slices
 from air_quality.explainability import permutation_importance_table, feature_ablation_sensitivity
 from air_quality.inference import forecast_next_hour
+from air_quality.logging_config import configure_logging
 from air_quality.models import evaluate_models
 from air_quality.reporting import build_report
 from air_quality.schema import DataValidationError
 from air_quality.sources import source_registry_report
 
-logging.basicConfig(level=os.getenv("AIR_QUALITY_LOG_LEVEL", "INFO"))
+configure_logging(os.getenv("AIR_QUALITY_LOG_LEVEL", "INFO"))
 LOGGER = logging.getLogger("air_quality")
 st.set_page_config(page_title="Indian Air Quality Intelligence", page_icon="🌫️", layout="wide")
 
