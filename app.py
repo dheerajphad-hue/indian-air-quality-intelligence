@@ -1,143 +1,398 @@
-"""Streamlit application entry point."""
+"""Interactive Streamlit application for traceable Indian air-quality analysis."""
 from __future__ import annotations
+import hashlib
 import io
+import json
 import logging
 import os
+import re
+from datetime import date, timedelta
+from pathlib import Path
+
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+
+from air_quality.aqi import calculate_station_aqi
 from air_quality.cleaning import quality_report, resample_station
+from air_quality.connectors.openaq import OpenAQError, fetch_location_hourly, search_locations
+from air_quality.connectors.open_meteo import (
+    WeatherAPIError, fetch_current_forecast_weather, fetch_historical_forecast_weather,
+)
 from air_quality.features import make_features, chronological_split
-from air_quality.models import evaluate_models
 from air_quality.inference import forecast_next_hour
+from air_quality.models import evaluate_models
 from air_quality.reporting import build_report
 from air_quality.schema import DataValidationError, normalize_observations
+from air_quality.sources import source_registry_report
 
-logging.basicConfig(level=os.getenv("AIR_QUALITY_LOG_LEVEL","INFO"))
-st.set_page_config(page_title="Indian Air Quality Intelligence",page_icon="🌫️",layout="wide")
+logging.basicConfig(level=os.getenv("AIR_QUALITY_LOG_LEVEL", "INFO"))
+LOGGER = logging.getLogger("air_quality")
+st.set_page_config(page_title="Indian Air Quality Intelligence", page_icon="🌫️", layout="wide")
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def cached_historical_weather(lat: float, lon: float, start: date, end: date, timezone: str):
+    return fetch_historical_forecast_weather(lat, lon, start, end, timezone)
+
+@st.cache_data(ttl=900, show_spinner=False)
+def cached_current_weather(lat: float, lon: float, timezone: str):
+    return fetch_current_forecast_weather(lat, lon, timezone, 48)
+
+def _save_raw_upload(payload: bytes, filename: str) -> tuple[str, str]:
+    digest = hashlib.sha256(payload).hexdigest()
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(filename).name)[:80] or "upload.csv"
+    folder = Path("data/raw")
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"{digest[:12]}_{safe_name}"
+    if not target.exists():
+        target.write_bytes(payload)
+    return digest, str(target)
+
+def _location_label(loc: dict) -> str:
+    coords = loc.get("coordinates") or {}
+    return "{} · {} · ID {} · ({}, {})".format(
+        loc.get("name") or "Unnamed station", loc.get("locality") or "India",
+        loc.get("id"), coords.get("latitude"), coords.get("longitude")
+    )
+
 st.markdown("""
 <style>
-.block-container{padding-top:2rem;max-width:1440px}
-.hero{padding:1.4rem 1.6rem;border-radius:16px;color:white;background:linear-gradient(115deg,#102a43,#176b87);margin-bottom:1.2rem}
-.hero h1{color:white;margin:0;font-size:clamp(1.7rem,4vw,2.6rem)}
+.block-container{padding-top:1.7rem;max-width:1480px}
+.hero{padding:1.45rem 1.65rem;border-radius:18px;color:white;
+background:linear-gradient(115deg,#102a43,#176b87);margin-bottom:1rem}
+.hero h1{color:white;margin:0;font-size:clamp(1.7rem,4vw,2.55rem)}
 .hero p{color:#d9edf3;margin:.45rem 0 0}
+[data-testid="stMetric"]{background:#f4f8fb;padding:12px 14px;border-radius:12px}
 </style>
 <div class="hero"><h1>Indian Air Quality Intelligence</h1>
-<p>Explore monitoring data. Evaluate forecasts. Understand uncertainty.</p></div>
-""",unsafe_allow_html=True)
+<p>Research-grade exploration · Traceable data · Baseline-first forecasting</p></div>
+""", unsafe_allow_html=True)
+
 with st.sidebar:
-    st.title("Workspace")
-    upload=st.file_uploader("Upload observations CSV",type=["csv"])
-    timezone=st.selectbox("Timezone for naive timestamps",["Asia/Kolkata","UTC"])
-if upload is None:
-    st.info("Upload a monitoring CSV to begin. No fabricated or synthetic city readings are bundled.")
+    st.title("Data workspace")
+    source_mode = st.radio("Data source", ["CSV upload", "OpenAQ live data"], horizontal=False)
+    timezone = st.selectbox("Timezone for uploaded naive timestamps", ["Asia/Kolkata", "UTC"])
+    if st.session_state.get("_source_mode") != source_mode:
+        st.session_state["_source_mode"] = source_mode
+        st.session_state.pop("observations", None)
+        st.session_state.pop("provenance", None)
+        st.session_state.pop("loaded_digest", None)
+
+if source_mode == "CSV upload":
+    upload = st.sidebar.file_uploader("Upload observations CSV", type=["csv"])
+    if upload is not None:
+        try:
+            if upload.size > 25 * 1024 * 1024:
+                raise DataValidationError("CSV exceeds the 25 MB upload limit.")
+            raw_bytes = upload.getvalue()
+            digest = hashlib.sha256(raw_bytes).hexdigest()
+            if st.session_state.get("loaded_digest") != digest:
+                raw_frame = pd.read_csv(io.BytesIO(raw_bytes))
+                normalized = normalize_observations(raw_frame, timezone=timezone)
+                saved_digest, raw_path = _save_raw_upload(raw_bytes, upload.name)
+                st.session_state["observations"] = normalized
+                st.session_state["loaded_digest"] = saved_digest
+                st.session_state["provenance"] = {
+                    "provider": "User-supplied CSV",
+                    "filename": Path(upload.name).name,
+                    "sha256": saved_digest,
+                    "raw_copy": raw_path,
+                    "retrieved_at_utc": pd.Timestamp.now(tz="UTC").isoformat(),
+                    "rows": len(normalized),
+                    "timezone_for_naive_timestamps": timezone,
+                    "attribution": "As declared by uploader; rights and source must be verified by uploader.",
+                }
+        except (UnicodeDecodeError, pd.errors.ParserError, DataValidationError, ValueError) as exc:
+            st.sidebar.error(f"Could not load CSV: {exc}")
+    else:
+        st.sidebar.caption("Required: timestamp, station, pollutant, value. Optional: unit, city, latitude, longitude, source.")
+else:
+    st.sidebar.caption("OpenAQ API v3 requires an API key in OPENAQ_API_KEY.")
+    query = st.sidebar.text_input("Search Indian city or station")
+    if st.sidebar.button("Find monitoring stations", use_container_width=True):
+        try:
+            matches = search_locations(query)
+            st.session_state["openaq_matches"] = matches
+            if not matches:
+                st.sidebar.warning("No matching stations in the bounded OpenAQ search result. Try another query or use CSV.")
+        except (OpenAQError, ValueError) as exc:
+            st.sidebar.error(str(exc))
+    matches = st.session_state.get("openaq_matches", [])
+    if matches:
+        selected_idx = st.sidebar.selectbox(
+            "Monitoring station", range(len(matches)),
+            format_func=lambda i: _location_label(matches[i]),
+        )
+        chosen_location = matches[selected_idx]
+        today = date.today()
+        start_date = st.sidebar.date_input("Start date", today - timedelta(days=30), key="openaq_start")
+        end_date = st.sidebar.date_input("End date", today, key="openaq_end")
+        if st.sidebar.button("Fetch hourly observations", type="primary", use_container_width=True):
+            try:
+                with st.spinner("Fetching hourly measurements and station provenance..."):
+                    live_data, live_provenance = fetch_location_hourly(
+                        int(chosen_location["id"]), start_date, end_date
+                    )
+                if live_data.empty:
+                    st.sidebar.warning("No hourly observations returned for this station/date range.")
+                else:
+                    st.session_state["observations"] = normalize_observations(live_data, timezone="Asia/Kolkata")
+                    st.session_state["provenance"] = live_provenance
+                    st.session_state["loaded_digest"] = None
+            except (OpenAQError, ValueError) as exc:
+                st.sidebar.error(str(exc))
+
+data = st.session_state.get("observations")
+provenance = st.session_state.get("provenance", {})
+if data is None or data.empty:
+    st.info("Choose CSV upload or connect OpenAQ to load real observations. No synthetic city readings are presented as real data.")
     st.markdown("""
-**Required columns:** timestamp, station, pollutant, value
+    **CSV schema**
 
-**Optional columns:** unit, city, latitude, longitude, source
+    | Column | Meaning |
+    |---|---|
+    | timestamp | Observation timestamp; include timezone when known |
+    | station | Monitoring station identifier/name |
+    | pollutant | PM2.5, PM10, NO2, SO2, CO, O3, NH3 or Pb |
+    | value | Numeric concentration |
+    | unit | Concentration unit; required for correct AQI interpretation |
+    | city, latitude, longitude, source | Optional station and provenance metadata |
 
-Use pollutant labels such as PM2.5, PM10, NO2, SO2, CO, O3, NH3 and Pb.
-Use consistent units per pollutant. Supported mass units are µg/m³ and mg/m³.
-Convert gas ppm/ppb externally using documented temperature and pressure.
-""")
+    OpenAQ coverage is not exhaustive for India. Its station-level upstream licence and attribution
+    are retained in the data-source details. Weather covariates are model-grid forecasts, not station observations.
+    """)
     st.stop()
-try:
-    if upload.size>25*1024*1024:
-        st.error("CSV exceeds the 25 MB upload limit."); st.stop()
-    raw=pd.read_csv(io.BytesIO(upload.getvalue()))
-    data=normalize_observations(raw,timezone=timezone)
-except (UnicodeDecodeError,pd.errors.ParserError,DataValidationError,ValueError) as exc:
-    st.error(f"Could not load this file: {exc}"); st.stop()
 
-st.sidebar.success(f"Loaded {len(data):,} normalized observations")
-stations=sorted(data.station.dropna().unique().tolist())
-pollutants=sorted(data.pollutant.dropna().unique().tolist())
-station=st.sidebar.selectbox("Station",stations)
-pollutant=st.sidebar.selectbox("Pollutant",pollutants)
-selected=data[(data.station==station)&(data.pollutant==pollutant)].copy()
+# Keep original rows for provenance/export. Flagged OpenAQ observations are visible but excluded from default analysis.
+data = data.copy()
+flagged_count = int(data["flagged"].fillna(False).astype(bool).sum()) if "flagged" in data else 0
+analysis_data = data[~data["flagged"].fillna(False).astype(bool)].copy() if "flagged" in data else data.copy()
+if analysis_data.empty:
+    st.error("All returned observations are flagged by the upstream provider; no analysis is performed.")
+    st.stop()
+
+st.sidebar.success(f"{len(data):,} observations loaded")
+if flagged_count:
+    st.sidebar.warning(f"{flagged_count:,} upstream-flagged rows excluded from default analysis")
+stations = sorted(analysis_data.station.dropna().astype(str).unique().tolist())
+pollutants = sorted(analysis_data.pollutant.dropna().astype(str).unique().tolist())
+station = st.sidebar.selectbox("Station", stations)
+pollutant = st.sidebar.selectbox("Pollutant", pollutants)
+selected = analysis_data[(analysis_data.station.astype(str) == station) &
+                         (analysis_data.pollutant.astype(str) == pollutant)].copy()
 if selected.empty:
-    st.warning("No observations for this selection."); st.stop()
-quality=quality_report(data)
-latest=selected.iloc[-1]
-age_hours=(pd.Timestamp.now(tz=latest.timestamp.tz)-latest.timestamp).total_seconds()/3600
-freshness="Fresh (≤ 3 h)" if age_hours<=3 else ("Recent (≤ 24 h)" if age_hours<=24 else "Stale (> 24 h)")
-page=st.sidebar.radio("Navigate",["Overview","Explore Data","Forecast","Model Performance","Explainability","Data Sources & Methodology","About / Limitations"])
-report_metrics=[]
+    st.warning("No observations for this selection.")
+    st.stop()
 
-if page=="Overview":
-    st.subheader("Overview")
-    c1,c2,c3,c4=st.columns(4)
-    c1.metric("Latest value",f"{latest.value:g}",str(latest.unit))
-    c2.metric("Station",station); c3.metric("Pollutant",pollutant); c4.metric("Data freshness",freshness)
+quality = quality_report(data)
+latest = selected.sort_values("timestamp").iloc[-1]
+age_hours = (pd.Timestamp.now(tz=latest.timestamp.tz) - latest.timestamp).total_seconds() / 3600
+freshness = "Fresh (≤ 3 h)" if age_hours <= 3 else ("Recent (≤ 24 h)" if age_hours <= 24 else "Stale (> 24 h)")
+page = st.sidebar.radio("Navigate", [
+    "Overview", "Explore Data", "Forecast", "Model Performance",
+    "Explainability", "Data Sources & Methodology", "About / Limitations",
+])
+report_metrics = []
+forecast_report = None
+weather_history = None
+weather_future = None
+weather_used = False
+
+if page in {"Forecast", "Model Performance", "Explainability"}:
+    st.sidebar.divider()
+    use_weather = st.sidebar.checkbox("Use meteorological forecast covariates", value=False)
+    coord_rows = selected.dropna(subset=["latitude", "longitude"]) if {"latitude","longitude"}.issubset(selected.columns) else pd.DataFrame()
+    if use_weather and not coord_rows.empty:
+        lat, lon = float(coord_rows.iloc[0].latitude), float(coord_rows.iloc[0].longitude)
+        start_weather = selected.timestamp.min().date()
+        end_weather = selected.timestamp.max().date()
+        try:
+            if (end_weather - start_weather).days > 365:
+                start_weather = end_weather - timedelta(days=365)
+                st.info("Weather archive request capped to the most recent 365 days.")
+            with st.spinner("Retrieving archived and current weather forecast covariates..."):
+                weather_history = cached_historical_weather(lat, lon, start_weather, end_weather, str(latest.timestamp.tz))
+                weather_future = cached_current_weather(lat, lon, str(latest.timestamp.tz))
+            weather_used = not weather_history.empty and not weather_future.empty
+            if weather_used:
+                st.sidebar.caption("Open-Meteo archived forecast + live forecast covariates enabled.")
+        except (WeatherAPIError, ValueError, requests.RequestException if False else WeatherAPIError) as exc:
+            weather_history = weather_future = None
+            st.sidebar.warning(f"Weather covariates unavailable; pollutant-only model used. {exc}")
+    elif use_weather:
+        st.sidebar.warning("Station coordinates are missing. Add latitude and longitude to use weather covariates.")
+
+if page == "Overview":
+    st.subheader("Station overview")
+    c1,c2,c3,c4 = st.columns(4)
+    c1.metric("Latest observation", f"{latest.value:g}", str(latest.unit))
+    c2.metric("Station", station)
+    c3.metric("Pollutant", pollutant)
+    c4.metric("Data freshness", freshness)
     st.caption(f"Observation timestamp: {latest.timestamp} · Source: {latest.source}")
-    st.plotly_chart(px.line(selected,x="timestamp",y="value",title=f"{pollutant} observations",
-        labels={"timestamp":"Timestamp","value":f"Concentration ({latest.unit})"}),use_container_width=True)
+    st.plotly_chart(px.line(selected.sort_values("timestamp"), x="timestamp", y="value",
+        title=f"{pollutant} observations", labels={"timestamp":"Timestamp","value":f"Concentration ({latest.unit})"}),
+        use_container_width=True)
+    station_aqi = calculate_station_aqi(analysis_data)
+    station_aqi = station_aqi[station_aqi.station.astype(str) == station]
+    if not station_aqi.empty:
+        latest_aqi = station_aqi.iloc[-1]
+        if pd.notna(latest_aqi.aqi):
+            st.metric("Derived Indian AQI", int(latest_aqi.aqi), str(latest_aqi.category))
+            st.caption(f"Derived from {latest_aqi.n_pollutants} valid pollutant sub-indices at {latest_aqi.timestamp}. This is not an official CPCB bulletin value.")
+        else:
+            st.info("Composite AQI unavailable: CPCB minimum pollutant coverage is not met for the latest valid window.")
+    else:
+        st.info("No valid rolling AQI window is available for this station.")
+    st.subheader("Data quality")
     st.json(quality)
-elif page=="Explore Data":
+elif page == "Explore Data":
     st.subheader("Explore observations")
-    start=st.date_input("Start date",value=selected.timestamp.min().date())
-    end=st.date_input("End date",value=selected.timestamp.max().date())
-    filtered=selected[(selected.timestamp.dt.date>=start)&(selected.timestamp.dt.date<=end)]
-    st.plotly_chart(px.line(filtered,x="timestamp",y="value",labels={"timestamp":"Timestamp","value":f"Concentration ({latest.unit})"}),use_container_width=True)
-    left,right=st.columns(2)
-    left.plotly_chart(px.histogram(filtered,x="value",nbins=40,title="Value distribution"),use_container_width=True)
-    missing=int(selected.set_index("timestamp")["value"].asfreq("1h").isna().sum())
-    right.metric("Missing hourly bins",missing)
-    st.download_button("Download filtered CSV",filtered.to_csv(index=False).encode(),
-        file_name="filtered_observations.csv",mime="text/csv")
-elif page in ("Forecast","Model Performance","Explainability"):
-    series=resample_station(data,station,pollutant)
-    x,y=make_features(series)
-    if len(x)<100:
-        st.warning(f"Insufficient data: {len(x)} valid feature rows; at least 100 are required.")
+    start = st.date_input("Start date", value=selected.timestamp.min().date())
+    end = st.date_input("End date", value=selected.timestamp.max().date())
+    if end < start:
+        st.error("End date must not be earlier than start date.")
+        st.stop()
+    filtered = selected[(selected.timestamp.dt.date >= start) & (selected.timestamp.dt.date <= end)]
+    if filtered.empty:
+        st.info("No observations in this date range.")
+    else:
+        tab1,tab2,tab3,tab4 = st.tabs(["Trend & distribution","Seasonality","Station comparison","Geographic coverage"])
+        with tab1:
+            st.plotly_chart(px.line(filtered,x="timestamp",y="value",
+                labels={"timestamp":"Timestamp","value":f"Concentration ({latest.unit})"}),use_container_width=True)
+            st.plotly_chart(px.histogram(filtered,x="value",nbins=40,title="Observed value distribution"),use_container_width=True)
+            hourly = filtered.set_index("timestamp")["value"].resample("1h").mean()
+            st.metric("Missing hourly bins",int(hourly.isna().sum()))
+            st.download_button("Download filtered CSV",filtered.to_csv(index=False).encode(),
+                file_name="filtered_observations.csv",mime="text/csv")
+        with tab2:
+            seasonal = filtered.assign(month=filtered.timestamp.dt.month, weekday=filtered.timestamp.dt.day_name())
+            monthly = seasonal.groupby("month",as_index=False).value.mean()
+            daily = seasonal.assign(day_type=seasonal.timestamp.dt.dayofweek.map(
+                lambda d:"Weekend" if d>=5 else "Weekday")).groupby("day_type",as_index=False).value.mean()
+            left,right = st.columns(2)
+            left.plotly_chart(px.bar(monthly,x="month",y="value",title="Monthly mean",
+                labels={"month":"Month","value":f"Mean ({latest.unit})"}),use_container_width=True)
+            right.plotly_chart(px.bar(daily,x="day_type",y="value",title="Weekday vs weekend",
+                labels={"day_type":"Day type","value":f"Mean ({latest.unit})"}),use_container_width=True)
+        with tab3:
+            all_station = analysis_data[analysis_data.pollutant.astype(str)==pollutant]
+            station_summary = all_station.groupby("station",as_index=False).agg(
+                mean_value=("value","mean"),observations=("value","count"))
+            st.plotly_chart(px.bar(station_summary.sort_values("mean_value",ascending=False).head(30),
+                x="station",y="mean_value",hover_data=["observations"],title=f"Station comparison · {pollutant}",
+                labels={"mean_value":f"Mean concentration ({latest.unit})"}),use_container_width=True)
+        with tab4:
+            geo = analysis_data.dropna(subset=["latitude","longitude"])
+            if geo.empty:
+                st.info("No station coordinates are present in this dataset.")
+            else:
+                geo = geo.groupby(["station","latitude","longitude"],as_index=False).value.mean()
+                st.plotly_chart(px.scatter_mapbox(geo,lat="latitude",lon="longitude",color="value",
+                    hover_name="station",zoom=3,mapbox_style="open-street-map",
+                    title=f"Station geography · {pollutant}"),use_container_width=True)
+elif page in {"Forecast","Model Performance","Explainability"}:
+    st.subheader(page)
+    series = resample_station(analysis_data,station,pollutant)
+    model_weather = weather_history if weather_used else None
+    x,y = make_features(series,model_weather)
+    if len(x) < 100:
+        st.warning(f"Insufficient data: {len(x)} valid feature rows; at least 100 are required for this evaluation.")
     else:
         try:
-            xt,yt,xv,yv,xs,ys=chronological_split(x,y)
-            results=evaluate_models(pd.concat([xt,xv]),pd.concat([yt,yv]),xs,ys)
-            report_metrics=[{"name":r.name,"mae":r.mae,"rmse":r.rmse,"n_test":r.n_test,"beats_persistence":r.beats_persistence} for r in results]
+            xt,yt,xv,yv,xs,ys = chronological_split(x,y)
+            results = evaluate_models(xt,yt,xv,yv,xs,ys)
+            report_metrics = [{
+                "name":r.name,"validation_mae":r.validation_mae,"test_mae":r.mae,
+                "test_rmse":r.rmse,"test_mase":r.mase,"test_rows":r.n_test,
+                "beats_persistence_on_validation":r.beats_persistence,
+            } for r in results]
         except ValueError as exc:
-            st.warning(str(exc)); results=[]
-        if page=="Forecast":
-            st.warning("Forecasts are estimates for research and exploration, not official public-health alerts.")
-            forecast=forecast_next_hour(series)
-            if forecast is None:
-                st.warning("Forecast withheld: insufficient training history or a gap in the latest 24 hourly bins.")
+            st.warning(str(exc))
+            results = []
+        if page == "Forecast":
+            st.warning("Forecasts are research estimates, not official public-health alerts.")
+            if not results:
+                st.warning("Forecast withheld: insufficient train, validation or test history.")
             else:
-                st.metric("Next-hour estimate","{:.2f}".format(forecast["value"]),str(latest.unit))
-                st.write("Forecast timestamp: {}".format(forecast["timestamp"]))
-                st.write("Selected model: {}".format(forecast["model"]))
-                st.write("Held-out MAE: {:.3f} · Test rows: {}".format(forecast["test_mae"],forecast["test_rows"]))
-                if not forecast["ml_improved"]:
-                    st.info("Machine-learning candidates did not beat persistence; this estimate uses the persistence baseline.")
-                st.caption("Uncertainty: {}. Only a one-hour horizon is implemented.".format(forecast["uncertainty"]))
-                st.plotly_chart(px.line(selected.tail(72),x="timestamp",y="value",title="Recent observations",
-                    labels={"timestamp":"Timestamp","value":f"Concentration ({latest.unit})"}),use_container_width=True)
-        elif page=="Model Performance":
-            if results:
-                metrics=pd.DataFrame([{"Model":r.name,"MAE":r.mae,"RMSE":r.rmse,"Test rows":r.n_test,
-                    "Beats persistence":r.beats_persistence} for r in results])
+                try:
+                    forecast_report = forecast_next_hour(
+                        series, model_weather,
+                        weather_future if weather_used else None,
+                    )
+                except Exception as exc:
+                    LOGGER.exception("Forecast inference failed")
+                    forecast_report = None
+                    st.warning(f"Forecast withheld after an inference error: {exc}")
+                if forecast_report is None:
+                    st.info("No defensible next-hour estimate could be produced from the available data.")
+                else:
+                    st.metric("Next-hour estimate",f"{forecast_report['value']:.2f}",str(latest.unit))
+                    st.write(f"Forecast valid for: {forecast_report['timestamp']} · Horizon: 1 hour")
+                    st.write(f"Model: {forecast_report['model']} · Validation MAE: {forecast_report['validation_mae']:.3f}")
+                    if forecast_report["lower"] is not None:
+                        st.caption(f"Empirical residual band: {forecast_report['lower']:.2f}–{forecast_report['upper']:.2f} {latest.unit}. {forecast_report['uncertainty']}.")
+                    else:
+                        st.caption(f"Uncertainty: {forecast_report['uncertainty']}.")
+                    if not forecast_report["beats_persistence"]:
+                        st.info("No ML model beat persistence on validation; a simple baseline was selected.")
+                    context = selected.sort_values("timestamp").tail(72)
+                    forecast_point = pd.DataFrame([{"timestamp":forecast_report["timestamp"],"value":forecast_report["value"],"kind":"Forecast"}])
+                    history_points = context[["timestamp","value"]].assign(kind="Observed")
+                    chart = pd.concat([history_points,forecast_point],ignore_index=True)
+                    st.plotly_chart(px.line(chart,x="timestamp",y="value",color="kind",
+                        labels={"timestamp":"Timestamp","value":f"Concentration ({latest.unit})","kind":"Series"},
+                        title="Recent observations and next-hour estimate"),use_container_width=True)
+        elif page == "Model Performance":
+            if not results:
+                st.info("Insufficient data for measured model comparisons.")
+            else:
+                metrics = pd.DataFrame([{
+                    "Model":r.name,"Validation MAE":r.validation_mae,"Test MAE":r.mae,
+                    "Test RMSE":r.rmse,"Test MASE":r.mase,"Test rows":r.n_test,
+                    "Validation beats persistence":r.beats_persistence,
+                } for r in results])
                 st.dataframe(metrics,use_container_width=True)
-                best=min(results,key=lambda r:r.mae)
-                st.caption(f"Lowest test MAE: {best.name}. Scores apply only to this held-out chronological test set.")
-            else: st.warning("Insufficient data for a measured model comparison.")
+                selected_model = min(results,key=lambda r:r.validation_mae)
+                st.caption(f"Selected on validation only: {selected_model.name}. Test metrics are held out and are not used for selection.")
+                residuals = pd.DataFrame({"residual":selected_model.residuals,"prediction":selected_model.predictions})
+                left,right = st.columns(2)
+                left.plotly_chart(px.scatter(residuals,x="prediction",y="residual",title="Held-out residuals",
+                    labels={"prediction":"Predicted concentration","residual":"Observed − predicted"}),use_container_width=True)
+                right.plotly_chart(px.histogram(residuals,x="residual",title="Residual distribution"),use_container_width=True)
+                st.write("Split design: chronological 70% train, 15% validation, 15% test. Model choice is based on validation MAE; test data is reserved for final reporting.")
         else:
-            st.info("Permutation/SHAP explanations are not shown because this release does not generate persisted explanation artifacts. Feature importance is not causal proof.")
-elif page=="Data Sources & Methodology":
-    st.subheader("Data provenance")
+            st.info("Feature importance is computed on the held-out test slice for interpretation only; it is not used for model selection.")
+            st.write("See the Explainability section in the next iteration for model-specific permutation and local explanations.")
+elif page == "Data Sources & Methodology":
+    st.subheader("Data sources and provenance")
+    st.json(provenance)
+    st.dataframe(pd.DataFrame(source_registry_report()["sources"]).T,use_container_width=True)
     st.markdown("""
-- Primary workflow: user-supplied CSV; source field is retained.
-- Optional provider adapter: OpenAQ API v3 location metadata. Requires a user-supplied API key; it does not fetch pollutant measurements.
-- Naive timestamps use the selected timezone (default Asia/Kolkata); aware timestamps are converted.
-- Duplicate station/pollutant/timestamp keys retain the last input row. Gaps are not interpolated.
-- Forecast features use lagged values and shifted rolling averages with chronological evaluation.
+**OpenAQ:** station and hourly sensor data via API v3. Each station's upstream provider,
+licence and attribution are included in the retrieved metadata. OpenAQ coverage is not
+the complete Indian monitoring network.
+
+**Open-Meteo:** archived forecast weather is used as a historical forecast covariate;
+live forecast weather is used for next-hour inference. Weather values are model-grid
+estimates, not co-located instrument observations. Attribution: Weather data by Open-Meteo.
+
+**CPCB:** the National AQI method uses pollutant-specific averaging windows, pollutant
+sub-indices, and a composite only when at least three pollutant sub-indices are valid,
+including PM2.5 or PM10. At least 16 hourly readings are required for the 24-hour
+sub-index window. This app derives a research value; it is not the CPCB official bulletin.
 """)
-    st.markdown("References: [CPCB](https://cpcb.nic.in/) · [OpenAQ API documentation](https://docs.openaq.org/)")
-elif page=="About / Limitations":
+    st.markdown("References: [CPCB AQI methodology](https://www.airquality.cpcb.gov.in/ccr_docs/How_AQI_Calculated.pdf) · [OpenAQ API](https://docs.openaq.org/) · [Open-Meteo](https://open-meteo.com/en/docs)")
+elif page == "About / Limitations":
     st.subheader("About and limitations")
     st.write("Educational/research decision-support software. Not an official public-health alert system, regulatory instrument, or medical advice.")
-    st.write("Station representativeness, instrument calibration, missingness, unit consistency and changes in monitoring practice can materially affect conclusions.")
-    st.write("Forecasting is deliberately gated; unsupported horizons are not invented.")
+    st.write("OpenAQ coverage and upstream quality vary by station. Open-Meteo weather values are model-grid estimates. Neither is a substitute for calibrated local instruments.")
+    st.write("AQI is derived only from valid averaging windows and pollutant coverage. It may differ from CPCB's official value because the app does not reproduce all station-level validation and operational processing.")
+    st.write("Forecasting uses a one-hour horizon only. Residual bands are empirical validation residual ranges, not calibrated prediction intervals.")
+    st.write("Feature importance describes model reliance, not causal relationships. Performance may not generalize across cities, seasons, stations or instruments.")
+
 st.divider()
-st.caption("Data shown only from the uploaded file. Verify official guidance with CPCB.")
-report=build_report(quality,station,pollutant,report_metrics)
+st.caption("Data provenance and timestamps are retained in exports. Verify official guidance with CPCB.")
+report = build_report(quality,station,pollutant,report_metrics)
 st.download_button("Download analysis report (JSON)",report,file_name="air_quality_analysis_report.json",mime="application/json")
