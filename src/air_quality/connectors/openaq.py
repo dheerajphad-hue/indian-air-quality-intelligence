@@ -69,7 +69,10 @@ def search_locations(query: str, limit: int = 100) -> list[dict]:
 
 def get_location(location_id: int) -> dict:
     """Fetch a single location and its sensor/license metadata."""
-    return _request(f"/locations/{int(location_id)}")["results"][0]
+    results = _request(f"/locations/{int(location_id)}")["results"]
+    if not results:
+        raise OpenAQError(f"OpenAQ location ID {location_id} was not found.")
+    return results[0]
 
 def fetch_location_hourly(
     location_id: int, start_date: date, end_date: date,
@@ -112,7 +115,7 @@ def fetch_location_hourly(
                     continue
                 rows.append({
                     "timestamp": timestamp,
-                    "station": location.get("name") or f"OpenAQ location {location_id}",
+                    "station": f"{location.get('name') or 'OpenAQ location'} [OpenAQ:{location_id}]",
                     "pollutant": pollutant,
                     "value": item.get("value"),
                     "unit": (item.get("parameter") or parameter).get("units") or parameter.get("units"),
@@ -135,8 +138,19 @@ def fetch_location_hourly(
         frame["timestamp"] = pd.to_datetime(frame["timestamp"], utc=True).dt.tz_convert(
             location.get("timezone") or "Asia/Kolkata"
         )
-        frame = frame.sort_values(["station", "pollutant", "timestamp"])
-        frame = frame.drop_duplicates(["station", "pollutant", "timestamp"], keep="last")
+        frame = frame.sort_values(["station", "pollutant", "timestamp", "sensor_id"])
+        frame = frame.drop_duplicates(["station", "pollutant", "timestamp", "sensor_id"], keep="last")
+        grouped = []
+        for _, group in frame.groupby(["station", "pollutant", "timestamp"], sort=False):
+            units = group["unit"].dropna().astype(str).unique()
+            if len(units) != 1:
+                continue
+            row = group.iloc[0].to_dict()
+            row["value"] = float(group["value"].mean())
+            row["flagged"] = bool(group["flagged"].any())
+            row["sensor_ids"] = ",".join(str(value) for value in group["sensor_id"].dropna().unique())
+            grouped.append(row)
+        frame = pd.DataFrame(grouped)
     provenance = {
         "provider": SOURCE_NAME, "location_id": location_id,
         "location_name": location.get("name"), "locality": location.get("locality"),
