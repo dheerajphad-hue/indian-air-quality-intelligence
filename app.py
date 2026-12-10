@@ -97,8 +97,14 @@ if source_mode == "CSV upload":
                 st.session_state["loaded_digest"] = metadata["sha256"]
                 st.session_state["provenance"] = metadata
         except (UnicodeDecodeError, pd.errors.ParserError, DataValidationError, ValueError) as exc:
+            st.session_state.pop("observations", None)
+            st.session_state.pop("provenance", None)
+            st.session_state.pop("loaded_digest", None)
             st.sidebar.error(f"Could not load CSV: {exc}")
     else:
+        st.session_state.pop("observations", None)
+        st.session_state.pop("provenance", None)
+        st.session_state.pop("loaded_digest", None)
         st.sidebar.caption("Required: timestamp, station, pollutant, value. Optional: unit, city, latitude, longitude, source.")
 else:
     st.sidebar.caption("OpenAQ API v3 requires an API key in OPENAQ_API_KEY.")
@@ -200,7 +206,7 @@ if selected.empty:
 
 quality = quality_report(data)
 latest = selected.sort_values("timestamp").iloc[-1]
-age_hours = (pd.Timestamp.now(tz=latest.timestamp.tz) - latest.timestamp).total_seconds() / 3600
+age_hours = max(0.0, (pd.Timestamp.now(tz=latest.timestamp.tz) - latest.timestamp).total_seconds() / 3600)
 freshness = "Fresh (≤ 3 h)" if age_hours <= 3 else ("Recent (≤ 24 h)" if age_hours <= 24 else "Stale (> 24 h)")
 page = st.sidebar.radio("Navigate", [
     "Overview", "Explore Data", "Forecast", "Model Performance",
