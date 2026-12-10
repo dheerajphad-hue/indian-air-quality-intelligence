@@ -9,3 +9,10 @@ data/raw/*
 data/processed/*
 artifacts/*
 .DS_Store
+
+.coverage
+htmlcov/
+*.joblib
+*.pkl
+*.parquet
+logs/
