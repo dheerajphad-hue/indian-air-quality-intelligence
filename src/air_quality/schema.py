@@ -48,6 +48,8 @@ def normalize_observations(frame: pd.DataFrame, timezone: str = "Asia/Kolkata") 
     if len(data) > 1_000_000:
         raise DataValidationError("Upload exceeds the 1,000,000-row safety limit.")
     data["timestamp"] = _parse_timestamps(data["timestamp"], timezone)
+    if data["timestamp"].max() > pd.Timestamp.now(tz=timezone) + pd.Timedelta(hours=1):
+        raise DataValidationError("Observation timestamps cannot be more than one hour in the future.")
     data["station"] = data["station"].astype("string").str.strip()
     data["pollutant"] = data["pollutant"].astype("string").str.strip().str.upper()
     data["pollutant"] = data["pollutant"].replace({"PM25":"PM2.5","PM2_5":"PM2.5","LEAD":"PB"})
