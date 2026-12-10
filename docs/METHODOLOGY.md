@@ -32,5 +32,6 @@ Gradient Boosting candidates use fixed seeds. Scores apply only to this uploaded
 ## Limits
 No causal claims follow from feature importance. Forecast skill may not transfer across
 stations, seasons, cities, instruments or pollutant regimes. No meteorological forecast
-covariate feed, calibrated prediction interval or validated multi-step inference path is
-included. The UI intentionally withholds future forecasts. Measurements are not medical advice.
+covariate feed, calibrated prediction interval or multi-step inference path is included.
+The UI exposes only a one-hour-ahead estimate after a chronological holdout comparison and
+requires complete recent hourly history; it falls back to persistence when ML does not improve it. Measurements are not medical advice.
