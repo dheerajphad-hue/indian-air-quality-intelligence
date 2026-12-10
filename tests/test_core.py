@@ -2,6 +2,7 @@
 from __future__ import annotations
 import json
 from datetime import date
+from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
@@ -9,6 +10,8 @@ import pytest
 from air_quality.aqi import aqi_category, calculate_station_aqi, sub_index
 from air_quality.cleaning import quality_report, resample_station
 from air_quality.connectors import open_meteo, openaq
+from air_quality.connectors.csv import CSVProvider
+from air_quality.connectors.openaq import OpenAQProvider
 from air_quality.experiment import run_experiment
 from air_quality.features import make_features, make_next_hour_features, chronological_split
 from air_quality.reporting import build_report
@@ -187,3 +190,28 @@ def test_end_to_end_csv_experiment_is_reproducible(tmp_path):
     assert len(saved["evaluation"]["metrics"])>=3
     assert result["dataset"]["rows"]==240
     assert (tmp_path/"artifacts"/"model.joblib").exists() or result["model_artifact"] is None
+
+
+def test_csv_provider_retains_raw_bytes_and_processed_provenance(tmp_path,monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    payload = "timestamp,station,pollutant,value,unit\n2025-01-01T00:00:00+05:30,S1,PM2.5,12,µg/m³\n".encode("utf-8")
+    frame, metadata = CSVProvider().fetch(payload=payload, filename="air.csv")
+    assert len(frame) == 1
+    assert Path(metadata["raw_copy"]).read_bytes() == payload
+    assert Path(metadata["processed_path"]).exists()
+    assert Path(metadata["provenance_path"]).exists()
+    assert metadata["processed_sha256"]
+
+
+def test_openaq_provider_uses_common_fetch_contract(tmp_path,monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    idx = pd.date_range("2025-01-01", periods=1, freq="h", tz="Asia/Kolkata")
+    raw = pd.DataFrame({"timestamp":idx,"station":["S1"],"pollutant":["PM2.5"],
+                        "value":[12],"unit":["µg/m³"],"source":["OpenAQ API v3"]})
+    monkeypatch.setattr(openaq,"fetch_location_hourly",lambda *args,**kwargs:(raw,{"provider":"OpenAQ"}))
+    frame, metadata = OpenAQProvider().fetch(
+        location_id=1,start_date=date(2025,1,1),end_date=date(2025,1,2)
+    )
+    assert len(frame) == 1
+    assert metadata["processed_sha256"]
+    assert "raw_api_payload_retention" in metadata
