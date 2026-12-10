@@ -275,6 +275,7 @@ elif page == "Explore Data":
                 labels={"day_type":"Day type","value":f"Mean ({latest.unit})"}),use_container_width=True)
         with tab3:
             all_station = analysis_data[(analysis_data.pollutant.astype(str)==pollutant) &
+                (analysis_data.unit.astype(str)==str(latest.unit)) &
                 (analysis_data.timestamp.dt.date>=start) & (analysis_data.timestamp.dt.date<=end)]
             station_summary = all_station.groupby("station",as_index=False).agg(
                 mean_value=("value","mean"),observations=("value","count"))
@@ -282,7 +283,8 @@ elif page == "Explore Data":
                 x="station",y="mean_value",hover_data=["observations"],title=f"Station comparison · {pollutant}",
                 labels={"mean_value":f"Mean concentration ({latest.unit})"}),use_container_width=True)
         with tab4:
-            geo = analysis_data[(analysis_data.pollutant.astype(str)==pollutant)].dropna(subset=["latitude","longitude"])
+            geo = analysis_data[(analysis_data.pollutant.astype(str)==pollutant) &
+                (analysis_data.unit.astype(str)==str(latest.unit))].dropna(subset=["latitude","longitude"])
             if geo.empty:
                 st.info("No station coordinates are present in this dataset.")
             else:
@@ -340,6 +342,7 @@ elif page in {"Forecast","Model Performance","Explainability"}:
                     st.metric("Next-hour estimate",f"{forecast_report['value']:.2f}",str(latest.unit))
                     st.write(f"Forecast valid for: {forecast_report['timestamp']} · Horizon: 1 hour")
                     st.write(f"Model: {forecast_report['model']} · Validation MAE: {forecast_report['validation_mae']:.3f}")
+                    st.caption(f"Training window: {forecast_report['training_start']} to {forecast_report['training_end']} · {forecast_report['training_rows']} rows · Project version {forecast_report['project_version']}")
                     if forecast_report["lower"] is not None:
                         st.caption(f"Empirical residual band: {forecast_report['lower']:.2f}–{forecast_report['upper']:.2f} {latest.unit}. {forecast_report['uncertainty']}.")
                     else:
