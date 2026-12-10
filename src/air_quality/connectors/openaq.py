@@ -164,6 +164,12 @@ def fetch_location_hourly(
         "location_name": location.get("name"), "locality": location.get("locality"),
         "timezone": location.get("timezone"), "provider_name": (location.get("provider") or {}).get("name"),
         "owner": (location.get("owner") or {}).get("name"), "licenses": location.get("licenses") or [],
+        "sensor_count": len(sensors),
+        "sensor_parameters": [
+            {"sensor_id": sensor.get("id"), "parameter": (sensor.get("parameter") or {}).get("name"),
+             "units": (sensor.get("parameter") or {}).get("units")}
+            for sensor in sensors
+        ],
         "attribution": ATTRIBUTION, "requested_start": start_date.isoformat(),
         "requested_end": end_date.isoformat(), "retrieved_at_utc": pd.Timestamp.now(tz="UTC").isoformat(),
         "sensor_errors": sensor_errors, "unit_conflicts": unit_conflicts, "rows": len(frame),
