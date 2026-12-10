@@ -324,7 +324,7 @@ elif page in {"Forecast","Model Performance","Explainability"}:
             results = []
         if page == "Forecast":
             st.warning("Forecasts are research estimates, not official public-health alerts.")
-            if not results:
+            elif not results:
                 st.warning("Forecast withheld: insufficient train, validation or test history.")
             else:
                 try:
