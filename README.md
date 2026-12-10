@@ -78,6 +78,19 @@ values are forecast estimates, not station measurements. Open-Meteo attribution 
 in the data-source details. Free API use is for non-commercial purposes and requires
 CC BY 4.0 attribution. Review provider terms before public/commercial deployment.
 
+## Verify live provider access
+
+After setting OPENAQ_API_KEY, use the optional smoke test with a verified OpenAQ location ID
+and its coordinates:
+
+~~~bash
+python scripts/verify_live_sources.py --location-id 8118 --latitude 28.6139 --longitude 77.2090 --start-date 2025-01-01 --end-date 2025-01-07
+~~~
+
+The example coordinates/ID illustrate the command only; confirm the station details in
+OpenAQ before running. The script writes artifacts/live_source_smoke_test.json. It verifies
+connectivity and provenance, not model performance.
+
 ## Reproducible experiment CLI
 
 Use a licensed CSV and the exact station/pollutant labels from that file:
@@ -113,6 +126,7 @@ See:
 - docs/ARCHITECTURE.md — provider, modelling and reporting data flow.
 - docs/TROUBLESHOOTING.md — common setup, API, unit and forecast-gating issues.
 - data/sample/README.md — sample-data policy.
+- docs/ACCEPTANCE_CHECKLIST.md — verified versus externally blocked acceptance criteria.
 
 ## Runtime storage
 
