@@ -1,6 +1,6 @@
 # Data sources, access and licensing register
 
-Access and documentation checked on 10 December 2026. Confirm current terms before redistributing data or deploying a public service.
+Access and documentation checked on 10 December 2026. The machine-readable registry in src/air_quality/sources.py records the provider URL, access method, access-check date, licence/terms, attribution, fields, units, geographic coverage, cadence and limitations. Confirm current terms before redistributing data or deploying a public service.
 
 | Provider | Role | Endpoint / access | Licence and attribution | Coverage and limitations |
 |---|---|---|---|---|
