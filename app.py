@@ -20,6 +20,7 @@ from air_quality.connectors.open_meteo import (
     WeatherAPIError, fetch_current_forecast_weather, fetch_historical_forecast_weather,
 )
 from air_quality.features import make_features, chronological_split
+from air_quality.explainability import permutation_importance_table, feature_ablation_sensitivity
 from air_quality.inference import forecast_next_hour
 from air_quality.models import evaluate_models
 from air_quality.reporting import build_report
@@ -363,8 +364,32 @@ elif page in {"Forecast","Model Performance","Explainability"}:
                 right.plotly_chart(px.histogram(residuals,x="residual",title="Residual distribution"),use_container_width=True)
                 st.write("Split design: chronological 70% train, 15% validation, 15% test. Model choice is based on validation MAE; test data is reserved for final reporting.")
         else:
-            st.info("Feature importance is computed on the held-out test slice for interpretation only; it is not used for model selection.")
-            st.write("See the Explainability section in the next iteration for model-specific permutation and local explanations.")
+            if not results:
+                st.info("No explainability result is available because the data volume is insufficient.")
+            else:
+                selected_model = min(results, key=lambda r:r.validation_mae)
+                st.write(f"Model selected using validation MAE: **{selected_model.name}**")
+                st.caption("Permutation importance is calculated on the held-out test slice for interpretation only. It does not change model selection.")
+                if selected_model.name in {"Persistence baseline","Seasonal-naive (24 h)"}:
+                    st.info("The selected model is a transparent baseline rule and has no fitted feature-importance artifact.")
+                else:
+                    x_fit = pd.concat([xt,xv])
+                    y_fit = pd.concat([yt,yv])
+                    importance = permutation_importance_table(
+                        selected_model.name,x_fit,y_fit,xs,ys,repeats=8
+                    )
+                    if not importance.empty:
+                        st.plotly_chart(px.bar(importance.head(12).sort_values("mae_increase"),
+                            x="mae_increase",y="feature",orientation="h",
+                            error_x="std",title="Permutation importance (increase in test MAE)",
+                            labels={"mae_increase":"MAE increase","feature":"Feature"}),
+                            use_container_width=True)
+                    local = feature_ablation_sensitivity(
+                        selected_model.name,x_fit,y_fit,xs.iloc[[-1]]
+                    )
+                    st.subheader("Local feature-ablation sensitivity")
+                    st.dataframe(local,use_container_width=True)
+                    st.caption("Each feature is replaced by its training median, one at a time. The prediction change is a local model sensitivity diagnostic, not SHAP and not a causal effect.")
 elif page == "Data Sources & Methodology":
     st.subheader("Data sources and provenance")
     st.json(provenance)
@@ -394,5 +419,13 @@ elif page == "About / Limitations":
 
 st.divider()
 st.caption("Data provenance and timestamps are retained in exports. Verify official guidance with CPCB.")
-report = build_report(quality,station,pollutant,report_metrics)
+report = build_report(
+    quality, station, pollutant, report_metrics,
+    provenance=provenance,
+    forecast=forecast_report,
+    filters={"page":page,"station":station,"pollutant":pollutant,
+             "start":selected.timestamp.min(),"end":selected.timestamp.max(),
+             "weather_covariates_used":weather_used},
+    source_registry=source_registry_report()["sources"],
+)
 st.download_button("Download analysis report (JSON)",report,file_name="air_quality_analysis_report.json",mime="application/json")
