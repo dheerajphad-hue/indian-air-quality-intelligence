@@ -161,9 +161,9 @@ class OpenAQProvider:
         from .storage import persist_processed
         frame, metadata = fetch_location_hourly(location_id, start_date, end_date)
         normalized = normalize_observations(frame, timezone="Asia/Kolkata")
-        metadata.update(persist_processed(normalized, metadata))
         metadata["raw_api_payload_retention"] = (
             "Raw API response is not persisted because upstream location licences vary; "
             "normalized data and provenance metadata are retained locally."
         )
+        metadata.update(persist_processed(normalized, metadata))
         return normalized, metadata
