@@ -88,12 +88,15 @@ if source_mode == "CSV upload":
 else:
     st.sidebar.caption("OpenAQ API v3 requires an API key in OPENAQ_API_KEY.")
     query = st.sidebar.text_input("Search Indian city or station")
+    today = date.today()
+    start_date = st.sidebar.date_input("Start date", today - timedelta(days=30), key="openaq_start")
+    end_date = st.sidebar.date_input("End date", today, key="openaq_end")
     if st.sidebar.button("Find monitoring stations", use_container_width=True):
         try:
             matches = OpenAQProvider().search(query)
             st.session_state["openaq_matches"] = matches
             if not matches:
-                st.sidebar.warning("No matching stations in the bounded OpenAQ search result. Try another query or use CSV.")
+                st.sidebar.warning("No match in the bounded station search. Try another locality or enter a location ID.")
         except (OpenAQError, ValueError) as exc:
             st.sidebar.error(str(exc))
     matches = st.session_state.get("openaq_matches", [])
@@ -103,10 +106,7 @@ else:
             format_func=lambda i: _location_label(matches[i]),
         )
         chosen_location = matches[selected_idx]
-        today = date.today()
-        start_date = st.sidebar.date_input("Start date", today - timedelta(days=30), key="openaq_start")
-        end_date = st.sidebar.date_input("End date", today, key="openaq_end")
-        if st.sidebar.button("Fetch hourly observations", type="primary", use_container_width=True):
+        if st.sidebar.button("Fetch selected station", type="primary", use_container_width=True):
             try:
                 with st.spinner("Fetching hourly measurements and station provenance..."):
                     live_data, live_provenance = OpenAQProvider().fetch(
@@ -121,6 +121,22 @@ else:
                     st.session_state["loaded_digest"] = None
             except (OpenAQError, ValueError) as exc:
                 st.sidebar.error(str(exc))
+    st.sidebar.divider()
+    manual_location_id = st.sidebar.number_input("Or enter OpenAQ location ID", min_value=1, value=1, step=1)
+    if st.sidebar.button("Fetch location ID", use_container_width=True):
+        try:
+            with st.spinner("Fetching hourly measurements for location ID..."):
+                live_data, live_provenance = OpenAQProvider().fetch(
+                    location_id=int(manual_location_id), start_date=start_date, end_date=end_date
+                )
+            if live_data.empty:
+                st.sidebar.warning("No hourly observations returned for this station/date range.")
+            else:
+                st.session_state["observations"] = live_data
+                st.session_state["provenance"] = live_provenance
+                st.session_state["loaded_digest"] = None
+        except (OpenAQError, ValueError) as exc:
+            st.sidebar.error(str(exc))
 
 data = st.session_state.get("observations")
 provenance = st.session_state.get("provenance", {})
