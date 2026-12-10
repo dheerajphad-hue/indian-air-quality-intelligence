@@ -19,7 +19,7 @@ CPCB is the authoritative reference for the Indian National AQI methodology. Thi
 - Missing hourly bins remain missing. No interpolation is performed.
 - Extreme IQR candidates are reported for review but are not automatically removed.
 - OpenAQ-flagged observations remain visible in the original data and are excluded from default analysis.
-- Compatible mass concentration units are standardized: most pollutants to µg/m³ and CO to mg/m³. Original values and units are retained in original_value and original_unit. Gas ppm/ppb conversions are not guessed.
+- Compatible mass concentration units are standardized: most pollutants to µg/m³ and CO to mg/m³. Original values and units are retained in original_value and original_unit. Gas ppm/ppb conversions are not guessed. AQI concentrations are rounded to the precision used by the corresponding pollutant breakpoint table before interpolation.
 - Uploaded CSV bytes are copied unchanged to data/raw; normalized data and JSON provenance sidecars are stored separately in data/processed.
 - The source registry records provider, URL, access verification date, access method, licence/terms, fields, units, geographic coverage, cadence, attribution and limitations.
 
