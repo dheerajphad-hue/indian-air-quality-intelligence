@@ -13,7 +13,7 @@ A Streamlit research application for inspecting Indian air-quality observations,
 - **Quality controls:** timezone validation, numeric/unit validation, duplicates, gaps, upstream flags, coordinates and outlier candidates. No automatic outlier deletion or gap interpolation.
 - **Indian AQI:** pollutant sub-index and composite eligibility checks based on rolling concentration windows, minimum coverage and minimum three pollutants including PM2.5 or PM10.
 - **Weather:** Open-Meteo archived forecast covariates for historical backtests and current forecast covariates for one-hour inference.
-- **Analysis:** time-series trends, distributions, seasonality, weekday/weekend comparison, station comparisons, geographic coverage and missingness.
+- **Analysis:** city/locality, station, pollutant and date filters; time-series trends, distributions, seasonality, weekday/weekend comparison, station comparisons, pollutant correlations, geographic coverage and missingness.
 - **Forecasting:** persistence, seasonal-naive, Ridge, Random Forest and Histogram Gradient Boosting. Validation selects the model; the test set is held out for final metrics.
 - **Explainability:** permutation importance, local feature-ablation sensitivity, residual plots and temporal error slices.
 - **Exports:** filtered CSV and provenance-aware JSON report; CLI experiment JSON and model artifact.
@@ -33,7 +33,9 @@ python -m pip install -e ".[dev]"
 streamlit run app.py
 ~~~
 
-The app opens in your browser. Select CSV upload or OpenAQ live data in the sidebar.
+The app opens in your browser. Select CSV upload or OpenAQ live data in the sidebar. Compatible
+mass units are standardized (most pollutants to µg/m³; CO to mg/m³); the original_value and
+original_unit columns retain the input values for traceability.
 
 ## CSV schema
 
@@ -61,10 +63,10 @@ streamlit run app.py
 ~~~
 
 In the sidebar choose **OpenAQ live data**, search an Indian city/station, select a location,
-choose a date range and fetch hourly observations. The search is bounded to a limited number
-of pages. OpenAQ coverage is not exhaustive; if the station is not returned, use a licensed
-CSV or search a different locality. The API enforces rate limits; the adapter uses bounded
-pagination and retry/backoff.
+choose a date range and fetch hourly observations. If a station is not in the bounded search
+results, enter its OpenAQ location ID directly. OpenAQ coverage is not exhaustive. The API
+enforces rate limits; the adapter uses bounded pagination, retry/backoff and short-lived
+query-keyed caching.
 
 ## Meteorological covariates
 
@@ -98,8 +100,8 @@ ruff check .
 ~~~
 
 Tests use deterministic local fixtures and mocked API responses; they do not require live
-network access or real user credentials. GitHub Actions runs install, lint and tests on
-pushes and pull requests.
+network access or real user credentials. The Streamlit empty-state startup is smoke-tested.
+GitHub Actions runs install, lint and tests on pushes and pull requests.
 
 ## Methodology
 
@@ -108,6 +110,15 @@ See:
 - docs/DATA_SOURCES.md — provider endpoints, terms, attribution and limitations.
 - docs/DATA_DICTIONARY.md — CSV and model feature schema.
 - docs/EXPERIMENT_REPORT.md — reproducible evaluation protocol.
+- docs/ARCHITECTURE.md — provider, modelling and reporting data flow.
+- docs/TROUBLESHOOTING.md — common setup, API, unit and forecast-gating issues.
+- data/sample/README.md — sample-data policy.
+
+## Runtime storage
+
+Unchanged user CSV uploads are copied to data/raw/. Normalized observations and provenance
+sidecars are written to data/processed/. CLI experiment reports and fitted estimators are
+written to artifacts/. These folders are ignored by Git and are not uploaded automatically.
 
 ## Known limitations
 
