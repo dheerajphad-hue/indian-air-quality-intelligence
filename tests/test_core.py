@@ -38,7 +38,8 @@ def test_features_use_only_past_values():
     assert x.loc[first,"rolling_mean_6"]==series.loc[first-pd.Timedelta(hours=6):first-pd.Timedelta(hours=1)].mean()
     changed=series.copy(); changed.iloc[-1]=99999
     x2,_=make_features(changed)
-    assert x2.loc[x2.index[-2],"lag_1"]!=x.loc[x.index[-2],"lag_1"]
+    assert x2.loc[idx[51],"lag_1"]!=x.loc[idx[51],"lag_1"]
+    assert x2.loc[idx[50],"lag_1"]==x.loc[idx[50],"lag_1"]
 
 def test_chronological_split_order():
     idx=pd.date_range("2025-01-01",periods=200,freq="h",tz="UTC")
