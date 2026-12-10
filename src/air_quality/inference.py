@@ -1,39 +1,40 @@
-"""One-hour forecast gated by chronological holdout skill and recent data quality."""
+"""One-hour forecast gated by validation skill and complete recent observations."""
 from __future__ import annotations
+import numpy as np
 import pandas as pd
-from .features import make_features, make_next_hour_features, chronological_split
-from .models import evaluate_models, fit_candidate_model
+from .features import make_features,make_next_hour_features,chronological_split
+from .models import evaluate_models,fit_candidate_model
 
-def forecast_next_hour(series: pd.Series) -> dict | None:
-    """Forecast one hour ahead only when history is sufficient and recent bins are complete."""
-    x, y = make_features(series)
-    if len(x) < 100:
-        return None
+def forecast_next_hour(series:pd.Series,weather_history:pd.DataFrame|None=None,
+                       weather_forecast:pd.DataFrame|None=None)->dict|None:
+    """Forecast one hour ahead; validation chooses model and residuals form an empirical band."""
+    x,y=make_features(series,weather_history)
+    if len(x)<100: return None
     try:
-        x_train, y_train, x_val, y_val, x_test, y_test = chronological_split(x, y)
-        results = evaluate_models(
-            pd.concat([x_train, x_val]), pd.concat([y_train, y_val]), x_test, y_test
-        )
-        next_x = make_next_hour_features(series)
+        xt,yt,xv,yv,xs,ys=chronological_split(x,y)
+        results=evaluate_models(xt,yt,xv,yv,xs,ys)
+        next_x=make_next_hour_features(series,weather_forecast if weather_forecast is not None else weather_history)
     except ValueError:
         return None
-    if not results:
-        return None
-    baseline = results[0]
-    best_ml = min(results[1:], key=lambda result: result.mae)
-    if best_ml.mae < baseline.mae:
-        model = fit_candidate_model(best_ml.name, x, y)
-        prediction = float(model.predict(next_x)[0])
-        model_name = best_ml.name
-        test_mae = best_ml.mae
+    if not results: return None
+    selected=min(results,key=lambda r:r.validation_mae)
+    # Refit the validation-selected ML model on all available rows; baselines are direct rules.
+    if selected.name=="Persistence baseline":
+        prediction=float(next_x["lag_1"].iloc[0])
+    elif selected.name=="Seasonal-naive (24 h)":
+        prediction=float(next_x["lag_24"].iloc[0])
     else:
-        prediction = float(next_x["lag_1"].iloc[0])
-        model_name = "Persistence baseline"
-        test_mae = baseline.mae
+        model=fit_candidate_model(selected.name,x,y)
+        prediction=float(model.predict(next_x)[0])
+    residuals=np.abs(np.asarray(selected.validation_residuals,dtype=float))
+    residuals=residuals[np.isfinite(residuals)]
+    radius=float(np.quantile(residuals,0.90)) if len(residuals)>=10 else None
     return {
-        "timestamp": next_x.index[0], "value": max(0.0, prediction),
-        "model": model_name, "test_mae": float(test_mae),
-        "test_rows": int(baseline.n_test), "baseline_mae": float(baseline.mae),
-        "ml_improved": bool(best_ml.mae < baseline.mae),
-        "uncertainty": "Not estimated in this release",
+        "timestamp":next_x.index[0],"value":max(0.0,prediction),"model":selected.name,
+        "validation_mae":float(selected.validation_mae),"test_mae":float(selected.mae),
+        "test_rmse":float(selected.rmse),"test_mase":selected.mase,"test_rows":selected.n_test,
+        "beats_persistence":bool(selected.validation_mae<results[0].validation_mae),
+        "lower":max(0.0,prediction-radius) if radius is not None else None,
+        "upper":prediction+radius if radius is not None else None,
+        "uncertainty":"Empirical 90% validation residual band; not a calibrated prediction interval" if radius is not None else "Insufficient validation residuals to estimate a band",
     }
