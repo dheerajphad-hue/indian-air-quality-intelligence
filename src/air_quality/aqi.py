@@ -23,7 +23,11 @@ def canonical_pollutant(pollutant: str) -> str:
 def sub_index(pollutant: str, concentration: float) -> int | None:
     """Interpolate one pollutant concentration using CPCB breakpoints."""
     key = canonical_pollutant(pollutant)
-    if key not in BREAKPOINTS or not math.isfinite(float(concentration)) or concentration < 0:
+    try:
+        concentration = float(concentration)
+    except (TypeError, ValueError):
+        return None
+    if key not in BREAKPOINTS or not math.isfinite(concentration) or concentration < 0:
         return None
     bands = BREAKPOINTS[key]
     for low_c, high_c, low_i, high_i in bands:
@@ -57,20 +61,17 @@ def _to_cpcb_units(pollutant: str, values: pd.Series, unit: str) -> pd.Series:
 def calculate_station_aqi(
     observations: pd.DataFrame,
     min_hours: int = 16,
-    window_end_hour: int = 24,
 ) -> pd.DataFrame:
     """Calculate rolling station AQI; requires >=3 pollutants and PM2.5 or PM10.
 
     Input is hourly long-form data with timestamp, station, pollutant, value, unit.
     PM/NO2/SO2/NH3/Pb use 24-hour means; CO/O3 use the maximum available rolling
-    8-hour mean. A pollutant sub-index requires at least min_hours observations in
-    its rolling window, following CPCB's published minimum-16-hour requirement.
+    8-hour mean. A 24-hour sub-index requires min_hours valid hourly bins; an 8-hour
+    gas window requires at least six of eight bins as an explicit window-coverage rule.
     """
     required = {"timestamp","station","pollutant","value","unit"}
     if not required.issubset(observations.columns):
         raise ValueError(f"AQI input requires columns: {', '.join(sorted(required))}")
-    if not 1 <= window_end_hour <= 24:
-        raise ValueError("window_end_hour must be between 1 and 24.")
     frame = observations.copy()
     frame["timestamp"] = pd.to_datetime(frame["timestamp"], errors="coerce")
     if frame["timestamp"].isna().any():
@@ -95,9 +96,6 @@ def calculate_station_aqi(
         rolling = hourly.rolling(f"{hours}h", min_periods=required_hours).mean()
         counts = hourly.rolling(f"{hours}h", min_periods=1).count()
         valid = (counts >= required_hours) & rolling.notna()
-        if pollutant in {"CO","O3"}:
-            # CPCB uses an 8-hour concentration; rolling 8-hour windows are retained.
-            pass
         for ts, concentration in rolling[valid].items():
             index = sub_index(pollutant, float(concentration))
             if index is not None:
