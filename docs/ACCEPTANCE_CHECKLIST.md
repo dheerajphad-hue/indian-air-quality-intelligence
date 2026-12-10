@@ -56,10 +56,10 @@ pytest
 After configuring OPENAQ_API_KEY in the app's environment, verify a real station and weather connection:
 
 ~~~bash
-python scripts/verify_live_sources.py --location-id 8118 --latitude 28.6139 --longitude 77.2090 --start-date 2025-01-01 --end-date 2025-01-07
+python scripts/verify_live_sources.py --location-id "$OPENAQ_LOCATION_ID" --latitude "$OPENAQ_LATITUDE" --longitude "$OPENAQ_LONGITUDE" --start-date 2025-01-01 --end-date 2025-01-07
 ~~~
 
-The example location ID and coordinates are illustrative only; verify the selected station's actual coordinates and location ID in OpenAQ before running. The script writes a connectivity report to artifacts/live_source_smoke_test.json and does not publish model-performance claims.
+Set the three OPENAQ_LOCATION_ID / OPENAQ_LATITUDE / OPENAQ_LONGITUDE variables from the selected station's OpenAQ metadata before running. The script writes a connectivity report to artifacts/live_source_smoke_test.json and does not publish model-performance claims.
 
 Run a real experiment only after obtaining a licensed CSV or fetching a station with valid access:
 
