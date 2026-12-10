@@ -48,9 +48,9 @@ redistribute data without checking terms and attribution.
 
 ## Forecast interpretation
 The evaluation is one-step-ahead hourly prediction for a selected station and pollutant.
-All pollutant-derived features are shifted to use past observations only. The dashboard
-withholds future forecasts because this release does not include a validated multi-step
-inference workflow or meteorological forecast covariates. Metrics are not portable across
+All pollutant-derived features are shifted to use past observations only. The dashboard provides a gated one-hour-ahead estimate only when recent hourly history is complete
+and the selected ML candidate beats the persistence baseline; otherwise it falls back to persistence.
+No multi-step horizon, meteorological forecast covariates, or calibrated uncertainty interval is included. Metrics are not portable across
 stations or datasets. Feature importance is not causal proof.
 
 ## Research reporting
