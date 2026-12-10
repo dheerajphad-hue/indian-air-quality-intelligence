@@ -1,17 +1,34 @@
 # Reproducible experiment report
 
-**Status: Not yet measured.** No dataset was supplied at build time. No model metrics,
-dataset counts, coverage values or performance claims are reported here.
+**Status: Not measured on a real external dataset in this repository handoff.**
 
-## Evaluation protocol
-1. Supply a licensed CSV using the documented schema.
-2. Select one station and pollutant.
-3. Resample to hourly means without filling gaps.
-4. Create lagged features using only prior observations.
-5. Preserve chronological order in 70% train / 15% validation / 15% test partitions.
-6. Compare persistence with Random Forest and Histogram Gradient Boosting.
-7. Report MAE and RMSE on the held-out test partition. Record station, pollutant, units,
-   date range, source, row counts, software version and run timestamp.
+No air-quality dataset was supplied for a real-world experiment. Therefore this document intentionally contains no city metrics, station coverage claims, forecast accuracy claims or model-performance figures.
 
-Populate this report only after executing the experiment. Record failed models and cases
-where ML does not beat persistence. Do not select models on the held-out test set.
+## Reproduce an experiment
+
+Install the project and run:
+
+~~~bash
+python scripts/run_experiment.py --input path/to/licensed_observations.csv --station "Exact station name" --pollutant PM2.5 --timezone Asia/Kolkata --output-dir artifacts/my-run
+~~~
+
+The runner validates and normalizes the input, creates one-station/one-pollutant hourly features, uses chronological train/validation/test partitions, selects a model by validation MAE, reports held-out MAE/RMSE/MASE, computes temporal error slices and stores model metadata.
+
+## Generated artifacts
+
+- artifacts/my-run/experiment.json — dataset checksum, source, date range, quality summary, split, feature schema, metrics, error slices and limitations.
+- artifacts/my-run/model.joblib — fitted selected estimator when a fitted model is selected. Persistence/seasonal-naive rules do not require a binary estimator.
+
+## Reporting checklist
+
+Before adding results to this document, record:
+1. Dataset name, source URL/provider, access date, licence and attribution.
+2. SHA-256 checksum, row count, station, pollutant, units and date coverage.
+3. Missingness, duplicates, flagged rows and hourly coverage.
+4. Train/validation/test date boundaries and feature schema.
+5. Validation model selection and held-out test MAE/RMSE/MASE.
+6. Comparison against persistence and seasonal-naive baselines.
+7. Residual slices, failure cases and model limitations.
+8. Software version, command, run timestamp and artifact path.
+
+A synthetic fixture is used only in automated tests. It is not a real Indian monitoring dataset and must never be described as a real city/station result.
