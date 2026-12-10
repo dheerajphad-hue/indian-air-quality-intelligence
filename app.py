@@ -1,12 +1,9 @@
 """Interactive Streamlit application for traceable Indian air-quality analysis."""
 from __future__ import annotations
 import hashlib
-import io
 import logging
 import os
-import re
 from datetime import date, timedelta
-from pathlib import Path
 
 import pandas as pd
 import plotly.express as px
@@ -14,7 +11,8 @@ import streamlit as st
 
 from air_quality.aqi import calculate_station_aqi
 from air_quality.cleaning import quality_report, resample_station
-from air_quality.connectors.openaq import OpenAQError, fetch_location_hourly, search_locations
+from air_quality.connectors.csv import CSVProvider
+from air_quality.connectors.openaq import OpenAQError, OpenAQProvider
 from air_quality.connectors.open_meteo import (
     WeatherAPIError, fetch_current_forecast_weather, fetch_historical_forecast_weather,
 )
@@ -37,16 +35,6 @@ def cached_historical_weather(lat: float, lon: float, start: date, end: date, ti
 @st.cache_data(ttl=900, show_spinner=False)
 def cached_current_weather(lat: float, lon: float, timezone: str):
     return fetch_current_forecast_weather(lat, lon, timezone, 48)
-
-def _save_raw_upload(payload: bytes, filename: str) -> tuple[str, str]:
-    digest = hashlib.sha256(payload).hexdigest()
-    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(filename).name)[:80] or "upload.csv"
-    folder = Path("data/raw")
-    folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"{digest[:12]}_{safe_name}"
-    if not target.exists():
-        target.write_bytes(payload)
-    return digest, str(target)
 
 def _location_label(loc: dict) -> str:
     coords = loc.get("coordinates") or {}
@@ -87,21 +75,12 @@ if source_mode == "CSV upload":
             raw_bytes = upload.getvalue()
             digest = hashlib.sha256(raw_bytes).hexdigest()
             if st.session_state.get("loaded_digest") != digest:
-                raw_frame = pd.read_csv(io.BytesIO(raw_bytes))
-                normalized = normalize_observations(raw_frame, timezone=timezone)
-                saved_digest, raw_path = _save_raw_upload(raw_bytes, upload.name)
+                normalized, metadata = CSVProvider().fetch(
+                    payload=raw_bytes, filename=upload.name, timezone=timezone
+                )
                 st.session_state["observations"] = normalized
-                st.session_state["loaded_digest"] = saved_digest
-                st.session_state["provenance"] = {
-                    "provider": "User-supplied CSV",
-                    "filename": Path(upload.name).name,
-                    "sha256": saved_digest,
-                    "raw_copy": raw_path,
-                    "retrieved_at_utc": pd.Timestamp.now(tz="UTC").isoformat(),
-                    "rows": len(normalized),
-                    "timezone_for_naive_timestamps": timezone,
-                    "attribution": "As declared by uploader; rights and source must be verified by uploader.",
-                }
+                st.session_state["loaded_digest"] = metadata["sha256"]
+                st.session_state["provenance"] = metadata
         except (UnicodeDecodeError, pd.errors.ParserError, DataValidationError, ValueError) as exc:
             st.sidebar.error(f"Could not load CSV: {exc}")
     else:
@@ -111,7 +90,7 @@ else:
     query = st.sidebar.text_input("Search Indian city or station")
     if st.sidebar.button("Find monitoring stations", use_container_width=True):
         try:
-            matches = search_locations(query)
+            matches = OpenAQProvider().search(query)
             st.session_state["openaq_matches"] = matches
             if not matches:
                 st.sidebar.warning("No matching stations in the bounded OpenAQ search result. Try another query or use CSV.")
@@ -130,13 +109,14 @@ else:
         if st.sidebar.button("Fetch hourly observations", type="primary", use_container_width=True):
             try:
                 with st.spinner("Fetching hourly measurements and station provenance..."):
-                    live_data, live_provenance = fetch_location_hourly(
-                        int(chosen_location["id"]), start_date, end_date
+                    live_data, live_provenance = OpenAQProvider().fetch(
+                        location_id=int(chosen_location["id"]),
+                        start_date=start_date, end_date=end_date
                     )
                 if live_data.empty:
                     st.sidebar.warning("No hourly observations returned for this station/date range.")
                 else:
-                    st.session_state["observations"] = normalize_observations(live_data, timezone="Asia/Kolkata")
+                    st.session_state["observations"] = live_data
                     st.session_state["provenance"] = live_provenance
                     st.session_state["loaded_digest"] = None
             except (OpenAQError, ValueError) as exc:
