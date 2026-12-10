@@ -61,6 +61,7 @@ latest=selected.iloc[-1]
 age_hours=(pd.Timestamp.now(tz=latest.timestamp.tz)-latest.timestamp).total_seconds()/3600
 freshness="Fresh (≤ 3 h)" if age_hours<=3 else ("Recent (≤ 24 h)" if age_hours<=24 else "Stale (> 24 h)")
 page=st.sidebar.radio("Navigate",["Overview","Explore Data","Forecast","Model Performance","Explainability","Data Sources & Methodology","About / Limitations"])
+report_metrics=[]
 
 if page=="Overview":
     st.subheader("Overview")
@@ -92,6 +93,7 @@ elif page in ("Forecast","Model Performance","Explainability"):
         try:
             xt,yt,xv,yv,xs,ys=chronological_split(x,y)
             results=evaluate_models(pd.concat([xt,xv]),pd.concat([yt,yv]),xs,ys)
+            report_metrics=[{"name":r.name,"mae":r.mae,"rmse":r.rmse,"n_test":r.n_test,"beats_persistence":r.beats_persistence} for r in results]
         except ValueError as exc:
             st.warning(str(exc)); results=[]
         if page=="Forecast":
@@ -124,5 +126,5 @@ elif page=="About / Limitations":
     st.write("Forecasting is deliberately gated; unsupported horizons are not invented.")
 st.divider()
 st.caption("Data shown only from the uploaded file. Verify official guidance with CPCB.")
-report=build_report(quality,station,pollutant,[])
+report=build_report(quality,station,pollutant,report_metrics)
 st.download_button("Download analysis report (JSON)",report,file_name="air_quality_analysis_report.json",mime="application/json")
