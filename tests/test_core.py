@@ -32,7 +32,7 @@ def test_aqi_breakpoints_and_categories():
 def test_features_use_only_past_values():
     idx=pd.date_range("2025-01-01",periods=80,freq="h",tz="Asia/Kolkata")
     series=pd.Series(np.arange(80,dtype=float),index=idx)
-    x,y=make_features(series)
+    x,_=make_features(series)
     first=x.index[0]
     assert x.loc[first,"lag_1"]==series.loc[first-pd.Timedelta(hours=1)]
     assert x.loc[first,"rolling_mean_6"]==series.loc[first-pd.Timedelta(hours=6):first-pd.Timedelta(hours=1)].mean()
