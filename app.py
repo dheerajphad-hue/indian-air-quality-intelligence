@@ -9,6 +9,7 @@ import streamlit as st
 from air_quality.cleaning import quality_report, resample_station
 from air_quality.features import make_features, chronological_split
 from air_quality.models import evaluate_models
+from air_quality.inference import forecast_next_hour
 from air_quality.reporting import build_report
 from air_quality.schema import DataValidationError, normalize_observations
 
@@ -98,7 +99,19 @@ elif page in ("Forecast","Model Performance","Explainability"):
             st.warning(str(exc)); results=[]
         if page=="Forecast":
             st.warning("Forecasts are estimates for research and exploration, not official public-health alerts.")
-            st.info("This release evaluates one-step-ahead hourly models. Future forecasts are withheld until a validated recursive inference workflow and sufficient recent data are available.")
+            forecast=forecast_next_hour(series)
+            if forecast is None:
+                st.warning("Forecast withheld: insufficient training history or a gap in the latest 24 hourly bins.")
+            else:
+                st.metric("Next-hour estimate","{:.2f}".format(forecast["value"]),str(latest.unit))
+                st.write("Forecast timestamp: {}".format(forecast["timestamp"]))
+                st.write("Selected model: {}".format(forecast["model"]))
+                st.write("Held-out MAE: {:.3f} · Test rows: {}".format(forecast["test_mae"],forecast["test_rows"]))
+                if not forecast["ml_improved"]:
+                    st.info("Machine-learning candidates did not beat persistence; this estimate uses the persistence baseline.")
+                st.caption("Uncertainty: {}. Only a one-hour horizon is implemented.".format(forecast["uncertainty"]))
+                st.plotly_chart(px.line(selected.tail(72),x="timestamp",y="value",title="Recent observations",
+                    labels={"timestamp":"Timestamp","value":f"Concentration ({latest.unit})"}),use_container_width=True)
         elif page=="Model Performance":
             if results:
                 metrics=pd.DataFrame([{"Model":r.name,"MAE":r.mae,"RMSE":r.rmse,"Test rows":r.n_test,
