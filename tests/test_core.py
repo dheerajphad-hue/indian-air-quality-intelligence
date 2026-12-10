@@ -204,6 +204,9 @@ def test_end_to_end_csv_experiment_is_reproducible(tmp_path):
     saved=json.loads((tmp_path/"artifacts"/"experiment.json").read_text())
     assert saved["dataset"]["sha256"]
     assert saved["evaluation"]["selected_model"]
+    assert saved["model_metadata"]["training_window"]["final_artifact_fit_rows"] > 0
+    assert saved["model_metadata"]["feature_schema"]
+    assert saved["model_metadata"]["horizon_hours"] == 1
     assert len(saved["evaluation"]["metrics"])>=3
     assert result["dataset"]["rows"]==240
     assert (tmp_path/"artifacts"/"model.joblib").exists() or result["model_artifact"] is None
