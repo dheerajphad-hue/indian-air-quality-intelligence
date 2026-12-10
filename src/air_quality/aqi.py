@@ -91,9 +91,10 @@ def calculate_station_aqi(
             continue
         hourly = values.sort_index().resample("1h").mean()
         hours = AVERAGING_HOURS.get(pollutant, 24)
-        rolling = hourly.rolling(f"{hours}h", min_periods=min_hours).mean()
+        required_hours = min_hours if hours == 24 else min(6, hours)
+        rolling = hourly.rolling(f"{hours}h", min_periods=required_hours).mean()
         counts = hourly.rolling(f"{hours}h", min_periods=1).count()
-        valid = (counts >= min_hours) & rolling.notna()
+        valid = (counts >= required_hours) & rolling.notna()
         if pollutant in {"CO","O3"}:
             # CPCB uses an 8-hour concentration; rolling 8-hour windows are retained.
             pass
