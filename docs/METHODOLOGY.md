@@ -4,9 +4,9 @@
 
 The first-class input is a long-form CSV with timestamp, station, pollutant and value. Optional fields include unit, city, coordinates and source. The original CSV is copied unchanged to data/raw when the app runs in a writable local environment; its SHA-256 checksum, filename and saved path are included in report metadata. No uploaded file is committed to Git.
 
-OpenAQ API v3 provides station metadata, sensors and hourly aggregated observations. The connector uses the location and sensor resources and requests the hourly mean endpoint. The API requires an API key in the X-API-Key header. Location-level upstream licences, provider and owner metadata are retained. OpenAQ coverage is not the complete Indian monitoring network. The connector limits the number of station search pages and sensors to avoid unbounded requests.
+OpenAQ API v3 provides station metadata, sensors and hourly aggregated observations. The connector uses the location and sensor resources and requests the hourly mean endpoint. The API requires an API key in the X-API-Key header. Location-level upstream licences, provider and owner metadata are retained. OpenAQ coverage is not the complete Indian monitoring network. CSV and OpenAQ providers implement a shared observation-provider protocol. The connector limits station search pages and sensors, caches bounded queries, retries transient failures with backoff, and retains retrieval timestamps. Raw OpenAQ payloads are not persisted because upstream station licences differ; normalized observations and a provenance sidecar are stored separately.
 
-Open-Meteo provides archived forecast weather for historical backtesting and current forecast weather for future inference. Archived forecast covariates are preferred to reanalysis for forecast backtests because they represent forecast-model output rather than a hindsight reanalysis product. Temperature, relative humidity, dew point, precipitation, surface pressure, wind speed and direction are included when the archive is available and coordinates exist. Weather grid values are not ground station observations. The Open-Meteo data licence is CC BY 4.0 and visible attribution is included.
+Open-Meteo provides archived forecast weather for historical backtesting and current forecast weather for future inference. Archived forecast covariates are preferred to reanalysis for forecast backtests because they represent forecast-model output rather than a hindsight reanalysis product. Temperature, relative humidity, dew point, precipitation, surface pressure, wind speed and direction are included when the archive is available and coordinates exist. Weather grid values are not ground station observations. The Open-Meteo data licence is CC BY 4.0 and visible attribution is included. Weather request coordinates, date range, provider, attribution and retrieval timestamps are retained in the JSON analysis report.
 
 CPCB is the authoritative reference for the Indian National AQI methodology. This project does not claim a direct live CPCB pollutant measurement integration.
 
@@ -19,7 +19,9 @@ CPCB is the authoritative reference for the Indian National AQI methodology. Thi
 - Missing hourly bins remain missing. No interpolation is performed.
 - Extreme IQR candidates are reported for review but are not automatically removed.
 - OpenAQ-flagged observations remain visible in the original data and are excluded from default analysis.
-- Mass concentration conversion supports µg/m³ and mg/m³. Gas ppm/ppb conversions are not guessed.
+- Compatible mass concentration units are standardized: most pollutants to µg/m³ and CO to mg/m³. Original values and units are retained in original_value and original_unit. Gas ppm/ppb conversions are not guessed.
+- Uploaded CSV bytes are copied unchanged to data/raw; normalized data and JSON provenance sidecars are stored separately in data/processed.
+- The source registry records provider, URL, access verification date, access method, licence/terms, fields, units, geographic coverage, cadence, attribution and limitations.
 
 ## 3. Indian AQI derivation
 
@@ -40,7 +42,7 @@ The dashboard provides:
 - Geographic coverage when valid coordinates are supplied.
 - Pollutant-wise AQI sub-indices and composite eligibility where supported.
 
-Charts are labelled with pollutant, unit, timestamp and station context. No missing data are silently filled.
+Charts are labelled with pollutant, unit, timestamp and station context. The dashboard includes a city/locality filter, station comparison in a consistent unit, pollutant correlation for aligned timestamps, and geographic coverage. No missing data are silently filled.
 
 ## 5. Forecast target and features
 
@@ -71,8 +73,8 @@ Run the CLI experiment command in the README on a licensed CSV. The runner write
 - experiment.json: dataset checksum, date range, source, split design, model metrics, error slices and metadata.
 - model.joblib: selected fitted estimator when the selected method is a fitted model; baseline rules need no binary model.
 
-The saved model is fitted on all rows after held-out evaluation has been completed. The test metrics remain from the untouched chronological test slice. Never describe an experiment as measured until this command has actually been run on a named dataset.
+The saved model is fitted on all rows after held-out evaluation has been completed. The test metrics remain from the untouched chronological test slice. The integration test executes this full workflow on a deterministic synthetic fixture solely to verify the software path; those synthetic metrics are not a research result. Never describe an experiment as measured on real air-quality data until this command has been run on a named, licensed dataset.
 
 ## 9. Responsible use and limitations
 
-This is an educational/research decision-support tool, not an official public-health alert system, regulatory instrument or medical advice. OpenAQ coverage is incomplete and upstream quality varies. Weather covariates are gridded model outputs. Forecast skill may not transfer across cities, stations, seasons, instruments or pollution regimes. The one-hour horizon is the only supported horizon in this release.
+The app uses structured JSON logs and query-keyed caches for external provider calls. This is an educational/research decision-support tool, not an official public-health alert system, regulatory instrument or medical advice. OpenAQ coverage is incomplete and upstream quality varies. Weather covariates are gridded model outputs. Forecast skill may not transfer across cities, stations, seasons, instruments or pollution regimes. The one-hour horizon is the only supported horizon in this release.
