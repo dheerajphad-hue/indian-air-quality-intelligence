@@ -67,6 +67,23 @@ def normalize_observations(frame: pd.DataFrame, timezone: str = "Asia/Kolkata") 
         raise DataValidationError("CO observations require an explicit unit (normally mg/m³ or µg/m³).")
     data["unit"] = data["unit"].fillna("µg/m³").astype(str).str.strip()
     data["source"] = data["source"].fillna("User-uploaded CSV").astype(str)
+    data["original_value"] = data["value"].astype(float)
+    data["original_unit"] = data["unit"].astype(str)
+    for pollutant in data["pollutant"].unique():
+        mask = data["pollutant"] == pollutant
+        units = data.loc[mask, "unit"].str.lower().str.replace("μ", "µ").str.replace(" ", "")
+        if pollutant == "CO":
+            mg = units.isin({"mg/m³","mg/m3"})
+            ug = units.isin({"µg/m³","ug/m3","µg/m3","ug/m³"})
+            data.loc[mask & mg, "unit"] = "mg/m³"
+            data.loc[mask & ug, "value"] = data.loc[mask & ug, "value"] / 1000.0
+            data.loc[mask & ug, "unit"] = "mg/m³"
+        else:
+            mg = units.isin({"mg/m³","mg/m3"})
+            ug = units.isin({"µg/m³","ug/m3","µg/m3","ug/m³"})
+            data.loc[mask & mg, "value"] = data.loc[mask & mg, "value"] * 1000.0
+            data.loc[mask & mg, "unit"] = "µg/m³"
+            data.loc[mask & ug, "unit"] = "µg/m³"
     for column, lower, upper in (("latitude",-90,90),("longitude",-180,180)):
         if data[column].notna().any():
             data[column] = pd.to_numeric(data[column], errors="coerce")
