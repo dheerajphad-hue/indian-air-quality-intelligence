@@ -2,7 +2,6 @@
 from __future__ import annotations
 from dataclasses import asdict, dataclass
 import math
-import numpy as np
 from sklearn.ensemble import RandomForestRegressor, HistGradientBoostingRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.metrics import mean_absolute_error, mean_squared_error
