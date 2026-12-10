@@ -37,6 +37,19 @@ def cached_historical_weather(lat: float, lon: float, start: date, end: date, ti
 def cached_current_weather(lat: float, lon: float, timezone: str):
     return fetch_current_forecast_weather(lat, lon, timezone, 48)
 
+@st.cache_data(ttl=900, show_spinner=False)
+def cached_openaq_search(query: str, key_fingerprint: str):
+    return OpenAQProvider().search(query)
+
+@st.cache_data(ttl=300, show_spinner=False)
+def cached_openaq_fetch(location_id: int, start_date: date, end_date: date, key_fingerprint: str):
+    return OpenAQProvider().fetch(
+        location_id=location_id, start_date=start_date, end_date=end_date
+    )
+
+def _openaq_key_fingerprint() -> str:
+    return hashlib.sha256(os.getenv("OPENAQ_API_KEY", "").encode()).hexdigest()
+
 def _location_label(loc: dict) -> str:
     coords = loc.get("coordinates") or {}
     return "{} · {} · ID {} · ({}, {})".format(
@@ -94,7 +107,7 @@ else:
     end_date = st.sidebar.date_input("End date", today, key="openaq_end")
     if st.sidebar.button("Find monitoring stations", use_container_width=True):
         try:
-            matches = OpenAQProvider().search(query)
+            matches = cached_openaq_search(query, _openaq_key_fingerprint())
             st.session_state["openaq_matches"] = matches
             if not matches:
                 st.sidebar.warning("No match in the bounded station search. Try another locality or enter a location ID.")
@@ -110,9 +123,9 @@ else:
         if st.sidebar.button("Fetch selected station", type="primary", use_container_width=True):
             try:
                 with st.spinner("Fetching hourly measurements and station provenance..."):
-                    live_data, live_provenance = OpenAQProvider().fetch(
-                        location_id=int(chosen_location["id"]),
-                        start_date=start_date, end_date=end_date
+                    live_data, live_provenance = cached_openaq_fetch(
+                        int(chosen_location["id"]), start_date, end_date,
+                        _openaq_key_fingerprint()
                     )
                 if live_data.empty:
                     st.sidebar.warning("No hourly observations returned for this station/date range.")
@@ -127,8 +140,8 @@ else:
     if st.sidebar.button("Fetch location ID", use_container_width=True):
         try:
             with st.spinner("Fetching hourly measurements for location ID..."):
-                live_data, live_provenance = OpenAQProvider().fetch(
-                    location_id=int(manual_location_id), start_date=start_date, end_date=end_date
+                live_data, live_provenance = cached_openaq_fetch(
+                    int(manual_location_id), start_date, end_date, _openaq_key_fingerprint()
                 )
             if live_data.empty:
                 st.sidebar.warning("No hourly observations returned for this station/date range.")
@@ -171,12 +184,15 @@ if analysis_data.empty:
 st.sidebar.success(f"{len(data):,} observations loaded")
 if flagged_count:
     st.sidebar.warning(f"{flagged_count:,} upstream-flagged rows excluded from default analysis")
-stations = sorted(analysis_data.station.dropna().astype(str).unique().tolist())
-pollutants = sorted(analysis_data.pollutant.dropna().astype(str).unique().tolist())
+cities = sorted(analysis_data.city.dropna().astype(str).unique().tolist()) if "city" in analysis_data else []
+selected_city = st.sidebar.selectbox("City / locality", ["All"] + cities) if cities else "All"
+location_data = analysis_data if selected_city == "All" else analysis_data[analysis_data.city.astype(str) == selected_city]
+stations = sorted(location_data.station.dropna().astype(str).unique().tolist())
+pollutants = sorted(location_data.pollutant.dropna().astype(str).unique().tolist())
 station = st.sidebar.selectbox("Station", stations)
 pollutant = st.sidebar.selectbox("Pollutant", pollutants)
-selected = analysis_data[(analysis_data.station.astype(str) == station) &
-                         (analysis_data.pollutant.astype(str) == pollutant)].copy()
+selected = location_data[(location_data.station.astype(str) == station) &
+                         (location_data.pollutant.astype(str) == pollutant)].copy()
 if selected.empty:
     st.warning("No observations for this selection.")
     st.stop()
@@ -194,6 +210,7 @@ forecast_report = None
 weather_history = None
 weather_future = None
 weather_used = False
+weather_provenance = None
 
 if page in {"Forecast", "Model Performance", "Explainability"}:
     st.sidebar.divider()
@@ -212,6 +229,21 @@ if page in {"Forecast", "Model Performance", "Explainability"}:
                 weather_future = cached_current_weather(lat, lon, str(latest.timestamp.tz))
             weather_used = not weather_history.empty and not weather_future.empty
             if weather_used:
+                weather_provenance = {
+                    "historical_forecast": {
+                        "provider": str(weather_history.weather_source.iloc[0]),
+                        "retrieved_at_utc": str(weather_history.retrieved_at_utc.iloc[0]),
+                        "latitude": lat, "longitude": lon,
+                        "start_date": start_weather.isoformat(), "end_date": end_weather.isoformat(),
+                        "attribution": str(weather_history.weather_attribution.iloc[0]),
+                    },
+                    "current_forecast": {
+                        "provider": str(weather_future.weather_source.iloc[0]),
+                        "retrieved_at_utc": str(weather_future.retrieved_at_utc.iloc[0]),
+                        "latitude": lat, "longitude": lon,
+                        "attribution": str(weather_future.weather_attribution.iloc[0]),
+                    },
+                }
                 st.sidebar.caption("Open-Meteo archived forecast + live forecast covariates enabled.")
         except (WeatherAPIError, ValueError) as exc:
             weather_history = weather_future = None
@@ -221,11 +253,15 @@ if page in {"Forecast", "Model Performance", "Explainability"}:
 
 if page == "Overview":
     st.subheader("Station overview")
-    c1,c2,c3,c4 = st.columns(4)
+    hourly_coverage = selected.set_index("timestamp")["value"].resample("1h").mean()
+    coverage_pct = 100.0 * hourly_coverage.notna().sum() / max(1, len(hourly_coverage))
+    c1,c2,c3,c4,c5,c6 = st.columns(6)
     c1.metric("Latest observation", f"{latest.value:g}", str(latest.unit))
-    c2.metric("Station", station)
-    c3.metric("Pollutant", pollutant)
-    c4.metric("Data freshness", freshness)
+    c2.metric("City / locality", selected_city if selected_city != "All" else str(latest.city))
+    c3.metric("Station", station)
+    c4.metric("Pollutant", pollutant)
+    c5.metric("Data freshness", freshness)
+    c6.metric("Hourly coverage", f"{coverage_pct:.1f}%")
     st.caption(f"Observation timestamp: {latest.timestamp} · Source: {latest.source}")
     st.plotly_chart(px.line(selected.sort_values("timestamp"), x="timestamp", y="value",
         title=f"{pollutant} observations", labels={"timestamp":"Timestamp","value":f"Concentration ({latest.unit})"}),
@@ -274,7 +310,7 @@ elif page == "Explore Data":
             right.plotly_chart(px.bar(daily,x="day_type",y="value",title="Weekday vs weekend",
                 labels={"day_type":"Day type","value":f"Mean ({latest.unit})"}),use_container_width=True)
         with tab3:
-            all_station = analysis_data[(analysis_data.pollutant.astype(str)==pollutant) &
+            all_station = location_data[(location_data.pollutant.astype(str)==pollutant) &
                 (analysis_data.unit.astype(str)==str(latest.unit)) &
                 (analysis_data.timestamp.dt.date>=start) & (analysis_data.timestamp.dt.date<=end)]
             station_summary = all_station.groupby("station",as_index=False).agg(
@@ -283,7 +319,7 @@ elif page == "Explore Data":
                 x="station",y="mean_value",hover_data=["observations"],title=f"Station comparison · {pollutant}",
                 labels={"mean_value":f"Mean concentration ({latest.unit})"}),use_container_width=True)
         with tab4:
-            geo = analysis_data[(analysis_data.pollutant.astype(str)==pollutant) &
+            geo = location_data[(location_data.pollutant.astype(str)==pollutant) &
                 (analysis_data.unit.astype(str)==str(latest.unit))].dropna(subset=["latitude","longitude"])
             if geo.empty:
                 st.info("No station coordinates are present in this dataset.")
@@ -293,7 +329,7 @@ elif page == "Explore Data":
                     hover_name="station",zoom=3,mapbox_style="open-street-map",
                     title=f"Station geography · {pollutant}"),use_container_width=True)
         with tab5:
-            same_station = analysis_data[analysis_data.station.astype(str)==station]
+            same_station = location_data[location_data.station.astype(str)==station]
             pivot = same_station.pivot_table(index="timestamp",columns="pollutant",values="value",aggfunc="mean")
             correlation = pivot.corr(min_periods=10)
             if correlation.shape[0] < 2:
@@ -413,6 +449,9 @@ elif page in {"Forecast","Model Performance","Explainability"}:
 elif page == "Data Sources & Methodology":
     st.subheader("Data sources and provenance")
     st.json(provenance)
+    if weather_provenance:
+        st.subheader("Weather covariate provenance")
+        st.json(weather_provenance)
     st.dataframe(pd.DataFrame(source_registry_report()["sources"]).T,use_container_width=True)
     st.markdown("""
 **OpenAQ:** station and hourly sensor data via API v3. Each station's upstream provider,
@@ -445,7 +484,8 @@ report = build_report(
     forecast=forecast_report,
     filters={"page":page,"station":station,"pollutant":pollutant,
              "start":selected.timestamp.min(),"end":selected.timestamp.max(),
-             "weather_covariates_used":weather_used},
+             "city":selected_city,"weather_covariates_used":weather_used},
     source_registry=source_registry_report()["sources"],
+    weather_provenance=weather_provenance,
 )
 st.download_button("Download analysis report (JSON)",report,file_name="air_quality_analysis_report.json",mime="application/json")
