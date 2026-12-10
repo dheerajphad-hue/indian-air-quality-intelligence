@@ -10,6 +10,7 @@ import pytest
 from air_quality.aqi import aqi_category, calculate_station_aqi, sub_index
 from air_quality.cleaning import quality_report, resample_station
 from air_quality.connectors import open_meteo, openaq
+from air_quality.connectors.base import ObservationProvider
 from air_quality.connectors.csv import CSVProvider
 from air_quality.connectors.openaq import OpenAQProvider
 from air_quality.experiment import run_experiment
@@ -228,3 +229,8 @@ def test_openaq_provider_uses_common_fetch_contract(tmp_path,monkeypatch):
     assert len(frame) == 1
     assert metadata["processed_sha256"]
     assert "raw_api_payload_retention" in metadata
+
+
+def test_csv_and_openaq_implement_common_observation_provider():
+    assert isinstance(CSVProvider(), ObservationProvider)
+    assert isinstance(OpenAQProvider(), ObservationProvider)
