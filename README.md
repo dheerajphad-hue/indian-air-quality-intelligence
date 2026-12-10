@@ -9,14 +9,14 @@ A Streamlit research application for inspecting Indian air-quality observations,
 ## Features
 
 - **Data ingestion:** user CSV upload and OpenAQ API v3 station/hourly sensor observations.
-- **Provenance:** source/provider, station owner, licence, attribution, timestamp, sensor IDs and SHA-256 checksum for uploaded CSVs.
-- **Quality controls:** timezone validation, numeric/unit validation, duplicates, gaps, upstream flags, coordinates and outlier candidates. No automatic outlier deletion or gap interpolation.
+- **Provenance:** source/provider, station owner, licence, attribution, retrieval timestamp, sensor IDs, raw/processed file locations and SHA-256 checksums.
+- **Quality controls:** timezone validation, numeric/unit validation, mass-unit standardization with original values retained, duplicates, gaps, upstream flags, coordinates and outlier candidates. No automatic outlier deletion or gap interpolation.
 - **Indian AQI:** pollutant sub-index and composite eligibility checks based on rolling concentration windows, minimum coverage and minimum three pollutants including PM2.5 or PM10.
 - **Weather:** Open-Meteo archived forecast covariates for historical backtests and current forecast covariates for one-hour inference.
 - **Analysis:** city/locality, station, pollutant and date filters; time-series trends, distributions, seasonality, weekday/weekend comparison, station comparisons, pollutant correlations, geographic coverage and missingness.
-- **Forecasting:** persistence, seasonal-naive, Ridge, Random Forest and Histogram Gradient Boosting. Validation selects the model; the test set is held out for final metrics.
+- **Forecasting:** persistence, seasonal-naive, Ridge, Random Forest and Histogram Gradient Boosting. Validation selects the model; the test set is held out for final metrics. A live next-hour forecast is withheld when observations are more than six hours old.
 - **Explainability:** permutation importance, local feature-ablation sensitivity, residual plots and temporal error slices.
-- **Exports:** filtered CSV and provenance-aware JSON report; CLI experiment JSON and model artifact.
+- **Exports:** filtered CSV and provenance-aware JSON report including weather retrieval metadata; CLI experiment JSON and model artifact.
 
 ## Quick start
 
@@ -125,11 +125,12 @@ written to artifacts/. These folders are ignored by Git and are not uploaded aut
 - No direct live CPCB measurement feed is claimed. CPCB is used as the authoritative AQI methodology reference.
 - OpenAQ does not cover every Indian station; upstream licences and sensor quality vary.
 - The AQI shown is an application-derived value and may differ from CPCB's official bulletin due to upstream validation and operational processing.
-- CO/O3 8-hour windows use a six-of-eight-hour coverage rule; the app documents this operational rule.
+- CO/O3 8-hour windows require at least six valid bins in the 8-hour window and 16 valid bins in the trailing 24-hour coverage window; the app documents this operational rule.
 - Only a one-hour pollutant forecast is implemented. Longer horizons are withheld.
 - The empirical validation residual band is not a calibrated prediction interval.
 - Weather variables are model-grid forecasts and can differ from local station conditions.
 - Feature importance and local ablation sensitivity are not causal explanations.
+- Real-data screenshots/charts are not bundled because no licensed Indian observation dataset was supplied for this build. The synthetic test fixture is used only by automated tests and is never shown as a city observation.
 
 ## References
 
