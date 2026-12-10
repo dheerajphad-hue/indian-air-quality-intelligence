@@ -1,37 +1,78 @@
 # Methodology and scientific safeguards
 
-## Input contract and provenance
-The first-class ingestion route is a user-provided CSV with timestamp, station, pollutant,
-and value. Optional metadata: unit, city, latitude, longitude, and source. The file is not
-silently represented as an official feed. Record provider, access date, licence, query,
-station identifiers, units and checksum in the study log.
+## 1. Data inputs and provenance
 
-## Cleaning
-Naive timestamps are localized to the selected timezone; aware timestamps are converted.
-Ambiguous/nonexistent local times are rejected. Negative and non-numeric values are rejected.
-Duplicate station/pollutant/timestamp keys retain the last input row. Missing hours remain
-missing; no interpolation is performed. Supported unit conversion is µg/m³ and mg/m³.
-Gas ppm/ppb conversion requires molecular weight, temperature, pressure and a documented
-convention, so it is not guessed.
+The first-class input is a long-form CSV with timestamp, station, pollutant and value. Optional fields include unit, city, coordinates and source. The original CSV is copied unchanged to data/raw when the app runs in a writable local environment; its SHA-256 checksum, filename and saved path are included in report metadata. No uploaded file is committed to Git.
 
-## AQI
-The aqi.py module implements pollutant sub-index breakpoint interpolation. CPCB National
-AQI methodology uses pollutant-specific averaging periods (generally 24-hour averages;
-CO and O3 use 8-hour averages) and an overall AQI based on the maximum valid sub-index,
-subject to pollutant availability. Do not apply the helper to arbitrary instantaneous
-observations and label it official AQI. Verify breakpoint tables and averaging rules
-against current CPCB technical guidance before formal publication.
+OpenAQ API v3 provides station metadata, sensors and hourly aggregated observations. The connector uses the location and sensor resources and requests the hourly mean endpoint. The API requires an API key in the X-API-Key header. Location-level upstream licences, provider and owner metadata are retained. OpenAQ coverage is not the complete Indian monitoring network. The connector limits the number of station search pages and sensors to avoid unbounded requests.
 
-## Forecasting
-Hourly resampling is performed for one station and pollutant. Features at target time t
-use values strictly before t: lags 1, 2, 3, 24 and preceding six-hour mean. Missing
-feature history is dropped; gaps are not filled. Split is chronological: 70% train,
-15% validation, 15% test. Persistence is the baseline. Random Forest and Histogram
-Gradient Boosting candidates use fixed seeds. Scores apply only to this uploaded dataset.
+Open-Meteo provides archived forecast weather for historical backtesting and current forecast weather for future inference. Archived forecast covariates are preferred to reanalysis for forecast backtests because they represent forecast-model output rather than a hindsight reanalysis product. Temperature, relative humidity, dew point, precipitation, surface pressure, wind speed and direction are included when the archive is available and coordinates exist. Weather grid values are not ground station observations. The Open-Meteo data licence is CC BY 4.0 and visible attribution is included.
 
-## Limits
-No causal claims follow from feature importance. Forecast skill may not transfer across
-stations, seasons, cities, instruments or pollutant regimes. No meteorological forecast
-covariate feed, calibrated prediction interval or multi-step inference path is included.
-The UI exposes only a one-hour-ahead estimate after a chronological holdout comparison and
-requires complete recent hourly history; it falls back to persistence when ML does not improve it. Measurements are not medical advice.
+CPCB is the authoritative reference for the Indian National AQI methodology. This project does not claim a direct live CPCB pollutant measurement integration.
+
+## 2. Cleaning and validation
+
+- Naive timestamps are localized to the selected timezone; aware timestamps are converted. Mixed naive and aware timestamps in one CSV are rejected.
+- Duplicate station/pollutant/timestamp keys retain the last row after sorting.
+- Negative, non-finite and non-numeric concentrations are rejected.
+- Latitude and longitude are range-checked.
+- Missing hourly bins remain missing. No interpolation is performed.
+- Extreme IQR candidates are reported for review but are not automatically removed.
+- OpenAQ-flagged observations remain visible in the original data and are excluded from default analysis.
+- Mass concentration conversion supports µg/m³ and mg/m³. Gas ppm/ppb conversions are not guessed.
+
+## 3. Indian AQI derivation
+
+The CPCB National AQI uses pollutant-specific concentration breakpoints and linear sub-index interpolation. Most pollutants use 24-hour concentrations; CO and O3 use 8-hour averages. The overall index is the maximum valid pollutant sub-index, but only when at least three pollutant sub-indices are available and at least one is PM2.5 or PM10. CPCB's public AQI calculation guidance specifies a minimum of 16 hours of data for a sub-index.
+
+The application uses rolling hourly windows. For 24-hour pollutants it requires at least 16 valid hourly observations in the preceding 24-hour window. For CO/O3 it uses an 8-hour rolling mean with at least 6 valid hourly bins in that 8-hour window; this is an explicit operational data-coverage rule for an 8-hour window. Values outside the published top concentration band are capped at AQI 500. CO must be provided in mg/m³ or µg/m³; ppm/ppb values are not converted.
+
+The resulting AQI is labelled as derived by this application, not as the official CPCB bulletin value. CPCB's own instrument validation, station flags, processing, and operational data corrections cannot be reproduced completely from an arbitrary uploaded dataset.
+
+## 4. Exploratory analysis
+
+The dashboard provides:
+- Time coverage and data freshness.
+- Missingness and hourly gap counts.
+- Value distributions and time-series trends.
+- Monthly and weekday/weekend patterns.
+- Station comparisons for the selected pollutant.
+- Geographic coverage when valid coordinates are supplied.
+- Pollutant-wise AQI sub-indices and composite eligibility where supported.
+
+Charts are labelled with pollutant, unit, timestamp and station context. No missing data are silently filled.
+
+## 5. Forecast target and features
+
+The target is the next hourly mean concentration for one selected station and pollutant. This release implements a one-hour horizon only. Pollutant-derived predictors at time t use observations strictly before t: lags 1, 2, 3 and 24 and the preceding six-hour mean. Calendar features refer to the target timestamp.
+
+When meteorology is enabled, training rows are joined to archived forecast weather values for the target timestamp. Future inference uses the live forecast API for the next-hour timestamp. If either archive or future forecast covariates are unavailable, the application falls back to a pollutant-only feature set rather than mixing feature schemas.
+
+## 6. Evaluation and model selection
+
+The split is chronological: 70% train, 15% validation and 15% test. Rows are never randomly shuffled. Candidate models:
+- Persistence: previous hourly value.
+- Seasonal-naive: value 24 hours earlier.
+- Ridge regression: simple statistical/linear baseline.
+- Random Forest.
+- Histogram Gradient Boosting.
+
+Model selection is based on validation MAE. The test set is held out for final MAE, RMSE and MASE reporting. MASE is scaled by the mean absolute first difference in the training target. The selected model is not chosen by looking at test scores. Fixed random seeds are used for ML estimators.
+
+A one-hour estimate is withheld when data volume or recent contiguous history is insufficient. If ML does not beat persistence on validation, the model selector can choose a baseline. Validation residuals are summarized into an empirical 90th-percentile absolute-error band when enough residuals exist. This is not presented as a calibrated prediction interval and does not guarantee coverage.
+
+## 7. Explainability and failure analysis
+
+Permutation importance measures the increase in held-out MAE when a feature is shuffled. A local feature-ablation view replaces one feature at a time with its training median and reports the prediction change. These are model-reliance/sensitivity diagnostics, not causal explanations or SHAP values. Residual scatter, residual distributions and error slices by hour, month and weekday are provided.
+
+## 8. Reproducibility
+
+Run the CLI experiment command in the README on a licensed CSV. The runner writes:
+- experiment.json: dataset checksum, date range, source, split design, model metrics, error slices and metadata.
+- model.joblib: selected fitted estimator when the selected method is a fitted model; baseline rules need no binary model.
+
+The saved model is fitted on all rows after held-out evaluation has been completed. The test metrics remain from the untouched chronological test slice. Never describe an experiment as measured until this command has actually been run on a named dataset.
+
+## 9. Responsible use and limitations
+
+This is an educational/research decision-support tool, not an official public-health alert system, regulatory instrument or medical advice. OpenAQ coverage is incomplete and upstream quality varies. Weather covariates are gridded model outputs. Forecast skill may not transfer across cities, stations, seasons, instruments or pollution regimes. The one-hour horizon is the only supported horizon in this release.
