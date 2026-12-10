@@ -1,0 +1,1 @@
+"""OpenAQ provider adapter package."""
