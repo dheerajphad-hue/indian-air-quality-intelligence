@@ -70,6 +70,8 @@ def test_unit_conversion():
 def test_aqi_breakpoints_and_categories():
     assert sub_index("PM2.5",30)==50
     assert sub_index("PM2.5",60)==100
+    assert sub_index("PM2.5",30.5)==51
+    assert sub_index("CO",1.05)==51
     assert sub_index("PM10",700)==500
     assert sub_index("unknown",10) is None
     assert aqi_category(175)=="Moderate"
@@ -242,3 +244,26 @@ def test_source_registry_has_access_and_licensing_metadata():
     assert registry["access_checked_on"] == "2026-12-10"
     assert "fields" in registry["sources"]["openaq"]
     assert "licence_terms" in registry["sources"]["open_meteo_forecast"]
+
+
+def test_aqi_rejects_invalid_minimum_window_coverage():
+    with pytest.raises(ValueError):
+        calculate_station_aqi(pd.DataFrame(), min_hours=25)
+
+def test_openaq_provenance_records_unit_conflicts(monkeypatch):
+    location={"id":8,"name":"Conflicting station","locality":"Pune","timezone":"Asia/Kolkata",
+      "coordinates":{"latitude":18.5,"longitude":73.8},"sensors":[
+        {"id":101,"parameter":{"name":"pm25","units":"µg/m³"}},
+        {"id":102,"parameter":{"name":"pm25","units":"mg/m³"}}]}
+    def fake_request(path,params=None):
+        if path=="/locations/8":
+            return {"results":[location]}
+        sid=int(path.split("/")[2])
+        unit="µg/m³" if sid==101 else "mg/m³"
+        return {"results":[{"value":10.0,"parameter":{"units":unit},
+          "period":{"datetimeFrom":{"utc":"2025-01-01T00:00:00Z"}}}]}
+    monkeypatch.setattr(openaq,"_request",fake_request)
+    frame,meta=openaq.fetch_location_hourly(8,date(2025,1,1),date(2025,1,2))
+    assert frame.empty
+    assert len(meta["unit_conflicts"])==1
+    assert set(meta["unit_conflicts"][0]["units"])=={"µg/m³","mg/m³"}
