@@ -29,6 +29,9 @@ def sub_index(pollutant: str, concentration: float) -> int | None:
         return None
     if key not in BREAKPOINTS or not math.isfinite(concentration) or concentration < 0:
         return None
+    precision = 1 if key in {"CO","PB"} else 0
+    factor = 10 ** precision
+    concentration = math.floor(concentration * factor + 0.5) / factor
     bands = BREAKPOINTS[key]
     for low_c, high_c, low_i, high_i in bands:
         if low_c <= concentration <= high_c:
@@ -65,10 +68,12 @@ def calculate_station_aqi(
     """Calculate rolling station AQI; requires >=3 pollutants and PM2.5 or PM10.
 
     Input is hourly long-form data with timestamp, station, pollutant, value, unit.
-    PM/NO2/SO2/NH3/Pb use 24-hour means; CO/O3 use the maximum available rolling
-    8-hour mean. A 24-hour sub-index requires min_hours valid hourly bins; an 8-hour
-    gas window requires at least six of eight bins as an explicit window-coverage rule.
+    PM/NO2/SO2/NH3/Pb use 24-hour means; CO/O3 use rolling 8-hour means. A 24-hour
+    sub-index requires min_hours valid hourly bins; an 8-hour gas window requires at
+    least six of eight bins and the same minimum 24-hour coverage.
     """
+    if not 1 <= min_hours <= 24:
+        raise ValueError("min_hours must be between 1 and 24.")
     required = {"timestamp","station","pollutant","value","unit"}
     if not required.issubset(observations.columns):
         raise ValueError(f"AQI input requires columns: {', '.join(sorted(required))}")
